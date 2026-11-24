@@ -10,6 +10,7 @@ using System.Windows;
 )]
 
 [assembly: System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("AgilicoToolkit.Tests")]
 
 [assembly: System.Reflection.AssemblyVersion("4.1.2.0")]
 [assembly: System.Reflection.AssemblyFileVersion("4.1.2.0")]
