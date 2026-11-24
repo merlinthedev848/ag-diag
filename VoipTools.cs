@@ -109,7 +109,7 @@ namespace agilicomsptoolkit
                     try
                     {
                         client.Client.SendTo(query, endpoint);
-                        if (client.Client.Poll(2_500_000, SelectMode.SelectRead))
+                        if (PollWithCancellation(client.Client, 2500, token))
                         {
                             byte[] recvBuf = new byte[2048];
                             EndPoint senderEp = new IPEndPoint(IPAddress.Any, 0);
@@ -197,7 +197,7 @@ namespace agilicomsptoolkit
                 offset += 2;
 
                 int rdOffset = offset;
-                if (type == 0x0021 && rdOffset + rdLen <= response.Length) // SRV Type
+                if (type == 0x0021 && rdLen >= 6 && rdOffset + rdLen <= response.Length) // SRV Type (min 6 bytes: priority, weight, port)
                 {
                     ushort priority = (ushort)((response[rdOffset] << 8) | response[rdOffset + 1]);
                     ushort weight = (ushort)((response[rdOffset + 2] << 8) | response[rdOffset + 3]);
@@ -368,7 +368,56 @@ namespace agilicomsptoolkit
             return result;
         }
 
+        private static bool PollWithCancellation(Socket socket, int timeoutMs, CancellationToken token)
+        {
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (token.IsCancellationRequested) return false;
+                int remainingMs = (int)Math.Min(100, timeoutMs - sw.ElapsedMilliseconds);
+                if (remainingMs <= 0) break;
+                if (socket.Poll(remainingMs * 1000, SelectMode.SelectRead))
+                    return true;
+            }
+            return false;
+        }
+
         public static async Task<PortProbeResult> ProbeUdpPortAsync(string target, int port, string serviceName, CancellationToken token, bool treatTimeoutAsOpen = false)
+        {
+            try
+            {
+                var addresses = await Dns.GetHostAddressesAsync(target, token);
+                var targetIp = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? addresses.FirstOrDefault();
+                if (targetIp == null)
+                {
+                    return new PortProbeResult
+                    {
+                        Port = port,
+                        Protocol = "UDP",
+                        ServiceName = serviceName,
+                        Target = target,
+                        Status = "Blocked",
+                        RttMs = null
+                    };
+                }
+
+                return await ProbeUdpPortResolvedAsync(target, targetIp, port, serviceName, token, treatTimeoutAsOpen);
+            }
+            catch
+            {
+                return new PortProbeResult
+                {
+                    Port = port,
+                    Protocol = "UDP",
+                    ServiceName = serviceName,
+                    Target = target,
+                    Status = "Blocked",
+                    RttMs = null
+                };
+            }
+        }
+
+        private static async Task<PortProbeResult> ProbeUdpPortResolvedAsync(string target, IPAddress targetIp, int port, string serviceName, CancellationToken token, bool treatTimeoutAsOpen = false)
         {
             var result = new PortProbeResult
             {
@@ -383,14 +432,6 @@ namespace agilicomsptoolkit
             var sw = Stopwatch.StartNew();
             try
             {
-                var addresses = await Dns.GetHostAddressesAsync(target, token);
-                if (addresses.Length == 0)
-                {
-                    result.Status = "Blocked";
-                    return result;
-                }
-
-                var targetIp = addresses[0];
                 var endpoint = new IPEndPoint(targetIp, port);
 
                 byte[] payload;
@@ -412,7 +453,8 @@ namespace agilicomsptoolkit
 
                 await Task.Run(() =>
                 {
-                    using var client = new UdpClient(0);
+                    using var client = new UdpClient(targetIp.AddressFamily);
+                    client.Client.Bind(new IPEndPoint(targetIp.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0));
                     try
                     {
                         const int SIO_UDP_CONNRESET = -1744830452;
@@ -423,10 +465,10 @@ namespace agilicomsptoolkit
                     try
                     {
                         client.Client.SendTo(payload, endpoint);
-                        if (client.Client.Poll(1_500_000, SelectMode.SelectRead))
+                        if (PollWithCancellation(client.Client, 1500, token))
                         {
                             byte[] recvBuf = new byte[2048];
-                            EndPoint senderEp = new IPEndPoint(IPAddress.Any, 0);
+                            EndPoint senderEp = new IPEndPoint(targetIp.AddressFamily == AddressFamily.InterNetworkV6 ? IPAddress.IPv6Any : IPAddress.Any, 0);
                             int read = client.Client.ReceiveFrom(recvBuf, ref senderEp);
                             sw.Stop();
 
@@ -509,7 +551,8 @@ namespace agilicomsptoolkit
             try
             {
                 var addresses = await Dns.GetHostAddressesAsync(target, token);
-                if (addresses.Length == 0)
+                var targetIp = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork) ?? addresses.FirstOrDefault();
+                if (targetIp == null)
                 {
                     return result;
                 }
@@ -531,7 +574,7 @@ namespace agilicomsptoolkit
                     await throttler.WaitAsync(token);
                     try
                     {
-                        var probe = await ProbeUdpPortAsync(target, port, $"{serviceName} {port}", token, treatTimeoutAsOpen: true);
+                        var probe = await ProbeUdpPortResolvedAsync(target, targetIp, port, $"{serviceName} {port}", token, treatTimeoutAsOpen: true);
                         if (probe.Status == "Blocked")
                         {
                             Interlocked.Increment(ref blocked);

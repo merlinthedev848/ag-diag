@@ -255,10 +255,11 @@ namespace agilicomsptoolkit
                 int destIp = BitConverter.ToInt32(addr.GetAddressBytes(), 0);
                 
                 int result = SendARP(destIp, 0, mac, ref length);
-                if (result == 0)
+                if (result == 0 && length > 0)
                 {
-                    string[] str = new string[(int)length];
-                    for (int i = 0; i < length; i++)
+                    int safeLen = Math.Min(length, mac.Length);
+                    string[] str = new string[safeLen];
+                    for (int i = 0; i < safeLen; i++)
                         str[i] = mac[i].ToString("X2");
                     return string.Join(":", str);
                 }
@@ -293,11 +294,11 @@ namespace agilicomsptoolkit
                 if (_ouiCache.TryGetValue(prefix, out string? cachedVal) && cachedVal != null)
                     return cachedVal;
 
-                var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.macvendors.com/{prefix}");
-                var response = await _httpClient.SendAsync(request, token);
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.macvendors.com/{Uri.EscapeDataString(prefix)}");
+                using var response = await _httpClient.SendAsync(request, token);
                 if (response.IsSuccessStatusCode)
                 {
-                    string result = await response.Content.ReadAsStringAsync();
+                    string result = await response.Content.ReadAsStringAsync(token);
                     if (!string.IsNullOrEmpty(result))
                     {
                         _ouiCache[prefix] = result;
@@ -308,6 +309,10 @@ namespace agilicomsptoolkit
                 {
                     return "Unknown (Rate Limited)";
                 }
+            }
+            catch (OperationCanceledException)
+            {
+                return "Unknown";
             }
             catch { }
             finally

@@ -431,7 +431,7 @@ namespace agilicomsptoolkit
             try
             {
                 using var proc = new System.Diagnostics.Process();
-                proc.StartInfo.FileName = "netsh";
+                proc.StartInfo.FileName = System.IO.Path.Combine(Environment.SystemDirectory, "netsh.exe");
                 proc.StartInfo.Arguments = "wlan show interfaces";
                 proc.StartInfo.UseShellExecute = false;
                 proc.StartInfo.RedirectStandardOutput = true;
@@ -550,7 +550,11 @@ namespace agilicomsptoolkit
 
         public void Cancel()
         {
-            _cts?.Cancel();
+            var cts = _cts;
+            if (cts != null)
+            {
+                try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            }
         }
 
         private void Log(string message, bool isError = false)
@@ -759,7 +763,7 @@ namespace agilicomsptoolkit
                 else
                 {
                     Log("Test 7: Skipped by user selection.");
-                    UpdateProgress("NAT Port Translation (Random Port)", "Skipped", "Skipped by user");
+                    UpdateProgress("NAT Port Randomization (RFC 6056)", "Skipped", "Skipped by user");
                 }
                 if (token.IsCancellationRequested) return false;
 
@@ -1085,8 +1089,8 @@ namespace agilicomsptoolkit
         {
             try
             {
-                var request = new HttpRequestMessage(HttpMethod.Get, url);
-                var response = await _sharedHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                using var response = await _sharedHttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
                 return (true, $"Success (Status: {(int)response.StatusCode} {response.ReasonPhrase})");
             }
             catch (Exception ex)
@@ -1201,8 +1205,9 @@ namespace agilicomsptoolkit
                 ntpData[0] = 0x1B; // LeapIndicator = 0, Version = 3, Mode = 3 (Client)
 
                 var addresses = await Dns.GetHostAddressesAsync(host, token);
-                if (addresses.Length == 0) return (false, null);
-                var endPoint = new IPEndPoint(addresses[0], 123);
+                var ipv4Address = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                if (ipv4Address == null) return (false, null);
+                var endPoint = new IPEndPoint(ipv4Address, 123);
 
                 string localIp = GetLocalIpAddress();
 
@@ -1395,7 +1400,7 @@ namespace agilicomsptoolkit
             }
 
             Log("Performing TTL-limited ICMP probes to detect private gateways/routers (Double NAT)...");
-            int privateHops = await CountPrivateHopsAsync("8.8.8.8", 5);
+            int privateHops = await CountPrivateHopsAsync("8.8.8.8", 5, token);
             Log($"Intermediate private hops detected: {privateHops}");
 
             if (privateHops > 1)
@@ -1435,7 +1440,7 @@ namespace agilicomsptoolkit
             return false;
         }
 
-        private async Task<int> CountPrivateHopsAsync(string targetIp, int maxHops)
+        private async Task<int> CountPrivateHopsAsync(string targetIp, int maxHops, CancellationToken token = default)
         {
             var seenPrivateIps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1443,6 +1448,7 @@ namespace agilicomsptoolkit
             {
                 for (int ttl = 1; ttl <= maxHops; ttl++)
                 {
+                    if (token.IsCancellationRequested) break;
                     try
                     {
                         using var ping = new Ping();
@@ -1520,6 +1526,13 @@ namespace agilicomsptoolkit
 
             try
             {
+                try
+                {
+                    const int SIO_UDP_CONNRESET = -1744830452;
+                    testClient.Client.IOControl((IOControlCode)SIO_UDP_CONNRESET, new byte[] { 0, 0, 0, 0 }, null);
+                }
+                catch { }
+
                 // Contact STUN servers to check mapped port using the determined localPort and active testClient
                 var servers = new[] { "stun-gb-a.hp2k.co.uk", "stun-gb-b.hp2k.co.uk", "stun.l.google.com" };
                 foreach (var server in servers)
@@ -1589,9 +1602,10 @@ namespace agilicomsptoolkit
                 try
                 {
                     var addresses = await Dns.GetHostAddressesAsync(server, token);
-                    if (addresses.Length == 0) continue;
+                    var ipv4Address = addresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                    if (ipv4Address == null) continue;
                     
-                    var endpoint = new IPEndPoint(addresses[0], 5060);
+                    var endpoint = new IPEndPoint(ipv4Address, 5060);
                     bool stepSuccess = await Task.Run(() =>
                     {
                         using var udpClient = new UdpClient(0);
@@ -1714,13 +1728,14 @@ namespace agilicomsptoolkit
             try
             {
                 var ipAddresses = await Dns.GetHostAddressesAsync(targetHost, token);
-                if (ipAddresses.Length == 0)
+                var ipv4Address = ipAddresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                if (ipv4Address == null)
                 {
-                    Log($"  [{pathName}] DNS resolution failed.", true);
+                    Log($"  [{pathName}] DNS resolution failed (no IPv4 address).", true);
                     return (numPackets, 0, 100.0, 0, 0, false);
                 }
 
-                var endpoint = new IPEndPoint(ipAddresses[0], targetPort);
+                var endpoint = new IPEndPoint(ipv4Address, targetPort);
                 string localIp = GetLocalIpAddress();
 
                 return await Task.Run(() =>
@@ -1974,9 +1989,10 @@ namespace agilicomsptoolkit
                 }
 
                 var ipAddresses = await Dns.GetHostAddressesAsync(server, token);
-                if (ipAddresses.Length == 0) return (false, null, 0);
+                var ipv4Address = ipAddresses.FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+                if (ipv4Address == null) return (false, null, 0);
 
-                var endPoint = new IPEndPoint(ipAddresses[0], port);
+                var endPoint = new IPEndPoint(ipv4Address, port);
                 byte[] transactionId = new byte[12];
                 Random.Shared.NextBytes(transactionId);
                 byte[] stunRequest = BuildStunRequest(transactionId, changeIp: false, changePort: false);
@@ -2095,7 +2111,8 @@ namespace agilicomsptoolkit
 
             if (!string.IsNullOrEmpty(ClientToken))
             {
-                url += $"?clientToken={ClientToken}&clientUserId={ClientUserId}";
+                string sep = baseUrl.Contains('?') ? "&" : "?";
+                url += $"{sep}clientToken={Uri.EscapeDataString(ClientToken)}&clientUserId={ClientUserId}";
                 Log($"[{hubName}] Attempting connection with registry credentials (token masked)...");
             }
             else
@@ -2176,7 +2193,13 @@ namespace agilicomsptoolkit
                     Log($"[{hubName}] Server returned 401 Unauthorized. This proves the client's network successfully routed the WebSocket request to the server.");
                     return (true, "Network OK (Server returned 401)");
                 }
-                return (false, ex.Message);
+                string sanitizedMsg = ex.Message;
+                if (!string.IsNullOrEmpty(ClientToken))
+                {
+                    sanitizedMsg = sanitizedMsg.Replace(ClientToken, "[REDACTED]", StringComparison.Ordinal)
+                        .Replace(Uri.EscapeDataString(ClientToken), "[REDACTED]", StringComparison.OrdinalIgnoreCase);
+                }
+                return (false, Logger.Redact(sanitizedMsg));
             }
             finally
             {

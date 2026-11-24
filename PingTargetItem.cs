@@ -59,7 +59,7 @@ namespace agilicomsptoolkit
 
                 CurrentLatency = $"{stats.Current} ms";
                 AvgLatency = $"{Math.Round(stats.Average, 1)} ms";
-                MinMaxLatency = stats.Min == long.MaxValue || stats.Max == long.MinValue || (stats.Min == 0 && stats.Max == 0) ? "- / - ms" : $"{stats.Min} / {stats.Max} ms";
+                MinMaxLatency = stats.Min == long.MaxValue || stats.Max == long.MinValue ? "- / - ms" : $"{stats.Min} / {stats.Max} ms";
                 PacketLoss = $"{Math.Round(stats.LossPercentage, 1)}%";
                 Jitter = $"{Math.Round(stats.Jitter, 1)} ms";
                 

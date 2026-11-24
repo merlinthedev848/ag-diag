@@ -70,7 +70,14 @@ namespace agilicomsptoolkit
             try { cts?.Dispose(); } catch (ObjectDisposedException) { }
         }
 
-        public void Dispose() { Stop(); _outputStream.Dispose(); }
+        public void Dispose()
+        {
+            Stop();
+            lock (_lock)
+            {
+                _outputStream.Dispose();
+            }
+        }
         public byte[] GetPcapBytes() { lock (_lock) return _outputStream.ToArray(); }
 
         private void WriteGlobalHeader()
@@ -110,7 +117,13 @@ namespace agilicomsptoolkit
                 var destination = new IPAddress(ipPacket.AsSpan(16, 4));
                 if (!PassesFilter(source, destination)) return;
             }
-            else if (ipPacket.Length < 40) return;
+            else
+            {
+                if (ipPacket.Length < 40) return;
+                var source = new IPAddress(ipPacket.AsSpan(8, 16));
+                var destination = new IPAddress(ipPacket.AsSpan(24, 16));
+                if (!PassesFilter(source, destination)) return;
+            }
             WritePcapRecord(ipPacket);
         }
 

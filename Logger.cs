@@ -70,24 +70,63 @@ public static class Logger
     public static void Warning(string message, string? operation = null) =>
         Log("Warning", message, operation);
 
-    private static string Redact(string value)
+    internal static string Redact(string value)
     {
         if (string.IsNullOrEmpty(value)) return value;
 
         // Avoid accidentally persisting obvious bearer credentials/secrets.
-        string[] secretMarkers = { "ClientToken", "access_token", "refresh_token", "password", "Authorization:" };
+        string[] secretMarkers = { "ClientToken", "access_token", "refresh_token", "password", "Authorization" };
         string result = value;
         foreach (string marker in secretMarkers)
         {
             int start = 0;
             while ((start = result.IndexOf(marker, start, StringComparison.OrdinalIgnoreCase)) >= 0)
             {
-                int separator = result.IndexOfAny(new[] { '=', ':' }, start + marker.Length);
-                if (separator < 0) break;
-                int end = result.IndexOfAny(new[] { ' ', ';', ',', '\r', '\n' }, separator + 1);
+                int searchFrom = start + marker.Length;
+                int separator = result.IndexOfAny(new[] { '=', ':' }, searchFrom);
+                if (separator < 0 || separator - searchFrom > 2)
+                {
+                    start = searchFrom;
+                    continue;
+                }
+
+                int valueStart = separator + 1;
+                while (valueStart < result.Length && result[valueStart] == ' ')
+                {
+                    valueStart++;
+                }
+
+                // For Authorization headers like "Authorization: Bearer <token>", skip scheme word too
+                if (marker.Equals("Authorization", StringComparison.OrdinalIgnoreCase))
+                {
+                    int schemeEnd = result.IndexOf(' ', valueStart);
+                    if (schemeEnd > valueStart)
+                    {
+                        string scheme = result.Substring(valueStart, schemeEnd - valueStart);
+                        if (scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) ||
+                            scheme.Equals("Basic", StringComparison.OrdinalIgnoreCase) ||
+                            scheme.Equals("Token", StringComparison.OrdinalIgnoreCase))
+                        {
+                            valueStart = schemeEnd + 1;
+                            while (valueStart < result.Length && result[valueStart] == ' ')
+                            {
+                                valueStart++;
+                            }
+                        }
+                    }
+                }
+
+                int end = result.IndexOfAny(new[] { ' ', ';', ',', '&', '\r', '\n', '"', '\'' }, valueStart);
                 if (end < 0) end = result.Length;
-                result = result.Remove(separator + 1, end - separator - 1).Insert(separator + 1, "[REDACTED]");
-                start = separator + 1;
+                if (end > valueStart)
+                {
+                    result = result.Remove(valueStart, end - valueStart).Insert(valueStart, "[REDACTED]");
+                    start = valueStart + "[REDACTED]".Length;
+                }
+                else
+                {
+                    start = valueStart;
+                }
             }
         }
         return result;

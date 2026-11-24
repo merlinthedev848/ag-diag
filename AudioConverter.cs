@@ -28,7 +28,8 @@ namespace agilicomsptoolkit
 
                 string baseName = Path.GetFileNameWithoutExtension(inputPath);
                 string outputPath = Path.Combine(desktopPath, $"{baseName}-AG.wav");
-                if (Path.GetFullPath(inputPath).Equals(Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
+                string fullInputPath = Path.GetFullPath(inputPath);
+                if (fullInputPath.Equals(Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
                     return (false, string.Empty, "Input and output paths must be different.");
 
                 string ffmpegPath = GetFFmpegPath();
@@ -39,12 +40,12 @@ namespace agilicomsptoolkit
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardError = true,
-                    RedirectStandardOutput = true
+                    RedirectStandardOutput = false
                 };
                 psi.ArgumentList.Add("-hide_banner");
                 psi.ArgumentList.Add("-nostdin");
                 psi.ArgumentList.Add("-i");
-                psi.ArgumentList.Add(inputPath);
+                psi.ArgumentList.Add(fullInputPath);
                 psi.ArgumentList.Add("-ac");
                 psi.ArgumentList.Add("1");
                 psi.ArgumentList.Add("-ar");
@@ -68,17 +69,18 @@ namespace agilicomsptoolkit
                 {
                     if (string.IsNullOrEmpty(e.Data)) return;
                     var duration = DurationRegex.Match(e.Data);
-                    if (duration.Success)
+                    if (duration.Success &&
+                        int.TryParse(duration.Groups[1].Value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int h) &&
+                        int.TryParse(duration.Groups[2].Value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int m) &&
+                        int.TryParse(duration.Groups[3].Value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int s) &&
+                        int.TryParse(duration.Groups[4].Value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int cs))
                     {
-                        totalSeconds = int.Parse(duration.Groups[1].Value) * 3600 +
-                                       int.Parse(duration.Groups[2].Value) * 60 +
-                                       int.Parse(duration.Groups[3].Value) +
-                                       int.Parse(duration.Groups[4].Value) / 100.0;
+                        totalSeconds = h * 3600 + m * 60 + s + cs / 100.0;
                     }
                     var progress = ProgressRegex.Match(e.Data);
-                    if (progress.Success && totalSeconds > 0 && long.TryParse(progress.Groups[1].Value, out long ms))
+                    if (progress.Success && totalSeconds > 0 && long.TryParse(progress.Groups[1].Value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long outTimeUs))
                     {
-                        double percent = Math.Clamp((ms / 1000.0) / totalSeconds * 100.0, 0, 100);
+                        double percent = CalculateProgressPercent(outTimeUs, totalSeconds);
                         progressCallback?.Invoke(percent);
                     }
                     lock (errLock)
@@ -107,6 +109,15 @@ namespace agilicomsptoolkit
             {
                 return (false, string.Empty, $"Error: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Converts FFmpeg's -progress out_time_ms value (which FFmpeg emits in microseconds) to a 0-100 percentage.
+        /// </summary>
+        internal static double CalculateProgressPercent(long outTimeMicroseconds, double totalSeconds)
+        {
+            if (totalSeconds <= 0 || outTimeMicroseconds <= 0) return 0;
+            return Math.Clamp((outTimeMicroseconds / 1_000_000.0) / totalSeconds * 100.0, 0, 100);
         }
 
         private static string GetFFmpegPath()

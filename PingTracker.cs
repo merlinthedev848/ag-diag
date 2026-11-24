@@ -87,7 +87,7 @@ namespace agilicomsptoolkit
                     {
                         localCts.Dispose();
                     }
-                }, token);
+                });
             }
         }
 
@@ -139,7 +139,7 @@ namespace agilicomsptoolkit
             {
                 while (!token.IsCancellationRequested)
                 {
-                    var startTime = DateTime.Now;
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
                     PingResult result;
 
                     try
@@ -213,8 +213,8 @@ namespace agilicomsptoolkit
                         OnPingResult?.Invoke(result, stats);
                     }
 
-                    // Calculate delay to maintain interval precisely
-                    var elapsed = (DateTime.Now - startTime).TotalMilliseconds;
+                    // Calculate delay using monotonic stopwatch to avoid clock-jump issues
+                    var elapsed = sw.Elapsed.TotalMilliseconds;
                     var delay = intervalMs - elapsed;
                     if (delay > 0)
                     {
@@ -281,14 +281,18 @@ namespace agilicomsptoolkit
             File.WriteAllText(filePath, sb.ToString());
         }
 
-        private static string CsvEscape(string field)
+        internal static string CsvEscape(string field)
         {
             if (string.IsNullOrEmpty(field)) return field;
-            if (field.Contains(',') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
+            // Neutralize spreadsheet formula injection characters (=, +, -, @, tab, CR)
+            string safe = (field[0] == '=' || field[0] == '+' || field[0] == '-' || field[0] == '@' || field[0] == '\t' || field[0] == '\r')
+                ? "'" + field
+                : field;
+            if (safe.Contains(',') || safe.Contains('"') || safe.Contains('\n') || safe.Contains('\r'))
             {
-                return "\"" + field.Replace("\"", "\"\"") + "\"";
+                return "\"" + safe.Replace("\"", "\"\"") + "\"";
             }
-            return field;
+            return safe;
         }
     }
 }
