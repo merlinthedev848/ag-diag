@@ -65,7 +65,7 @@ namespace agilicomsptoolkit
                 {
                     StartInfo = new ProcessStartInfo
                     {
-                        FileName = "powershell.exe",
+                        FileName = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                         Arguments = $"-NoProfile -Command \"{jsonCommand}\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
@@ -123,7 +123,7 @@ namespace agilicomsptoolkit
 
         private void ParseUserElement(JsonElement element, System.Collections.Generic.List<LocalUserInfo> list, ref int activeCount)
         {
-            string name = element.GetProperty("Name").GetString() ?? "Unknown";
+            string name = element.TryGetProperty("Name", out var nameProp) ? (nameProp.GetString() ?? "Unknown") : "Unknown";
             string fullName = "";
             if (element.TryGetProperty("FullName", out var fnProp) && fnProp.ValueKind == JsonValueKind.String)
                 fullName = fnProp.GetString() ?? "";

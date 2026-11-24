@@ -145,6 +145,10 @@ namespace agilicomsptoolkit
         {
             var parts = command.Split(new[] { ' ' }, 2);
             var exe = parts[0];
+            if (exe.Equals("whoami", StringComparison.OrdinalIgnoreCase))
+            {
+                exe = System.IO.Path.Combine(Environment.SystemDirectory, "whoami.exe");
+            }
             var args = parts.Length > 1 ? parts[1] : "";
 
             using var process = new Process

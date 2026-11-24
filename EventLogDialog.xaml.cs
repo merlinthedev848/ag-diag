@@ -93,7 +93,7 @@ namespace agilicomsptoolkit
                 {
                     StartInfo = new ProcessStartInfo
                     {
-                        FileName = "powershell.exe",
+                        FileName = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                         Arguments = $"-NoProfile -Command \"{jsonCommand}\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
@@ -161,7 +161,7 @@ namespace agilicomsptoolkit
                     string query = Uri.EscapeDataString($"Windows Event Log {log.Source} {cleanMessage}");
                     string url = $"https://www.google.com/search?q={query}";
                     
-                    Process.Start(new ProcessStartInfo
+                    using var _ = Process.Start(new ProcessStartInfo
                     {
                         FileName = url,
                         UseShellExecute = true
@@ -177,8 +177,8 @@ namespace agilicomsptoolkit
 
         private void ParseLogElement(JsonElement element, System.Collections.Generic.List<EventLogInfo> list, ref int errCount, ref int warnCount, ref int infoCount)
         {
-            string source = element.GetProperty("Source").GetString() ?? "Unknown";
-            string msg = element.GetProperty("Message").GetString() ?? "";
+            string source = element.TryGetProperty("Source", out var srcProp) ? (srcProp.GetString() ?? "Unknown") : "Unknown";
+            string msg = element.TryGetProperty("Message", out var msgProp) ? (msgProp.GetString() ?? "") : "";
             
             string timeStr = "";
             if (element.TryGetProperty("TimeGenerated", out var timeProp))

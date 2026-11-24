@@ -93,7 +93,7 @@ namespace agilicomsptoolkit
                 {
                     try
                     {
-                        var p = Process.GetProcessById(selected.Id);
+                        using var p = Process.GetProcessById(selected.Id);
                         p.Kill();
                         Logger.Log($"Action: Resource Monitor - terminated process '{selected.Name}' (PID {selected.Id}).");
                         ModernMessageBox.Show($"Successfully terminated {selected.Name}.", "Success", MessageBoxButton.OK, MessageBoxImage.Information);

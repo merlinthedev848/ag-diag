@@ -76,7 +76,6 @@ namespace agilicomsptoolkit
                     {
                         DragQueryFile(wParam, 0, sb, (uint)sb.Capacity);
                         string filePath = sb.ToString();
-                        DragFinish(wParam);
 
                         if (!string.IsNullOrEmpty(filePath))
                         {
@@ -89,6 +88,10 @@ namespace agilicomsptoolkit
                     }
                 }
                 catch { }
+                finally
+                {
+                    try { DragFinish(wParam); } catch { }
+                }
                 handled = true;
             }
             return IntPtr.Zero;
@@ -261,11 +264,14 @@ namespace agilicomsptoolkit
                 
                 var result = await AudioConverter.ConvertAsync(inputPath, (progress) =>
                 {
-                    Dispatcher.Invoke(() =>
+                    if (!Dispatcher.HasShutdownStarted)
                     {
-                        PrgConversion.Value = progress;
-                        TxtStep3Status.Text = $"Converting ({Math.Round(progress)}%)";
-                    });
+                        _ = Dispatcher.InvokeAsync(() =>
+                        {
+                            PrgConversion.Value = progress;
+                            TxtStep3Status.Text = $"Converting ({Math.Round(progress)}%)";
+                        });
+                    }
                 });
 
                 if (result.success)

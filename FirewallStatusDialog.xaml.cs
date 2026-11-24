@@ -69,7 +69,7 @@ namespace agilicomsptoolkit
                 {
                     StartInfo = new ProcessStartInfo
                     {
-                        FileName = "powershell.exe",
+                        FileName = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                         Arguments = $"-NoProfile -Command \"{jsonCommand}\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
@@ -133,9 +133,28 @@ namespace agilicomsptoolkit
             }
         }
 
+        internal static string MapFirewallAction(JsonElement prop, bool isOutbound = false)
+        {
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out int code))
+            {
+                return code switch
+                {
+                    0 => isOutbound ? "NotConfigured (Allow)" : "NotConfigured (Block)",
+                    2 => "Allow",
+                    4 => "Block",
+                    _ => "Block"
+                };
+            }
+            if (prop.ValueKind == JsonValueKind.String)
+            {
+                return prop.GetString() ?? "Block";
+            }
+            return "Block";
+        }
+
         private void ParseProfileElement(JsonElement element, System.Collections.Generic.List<FirewallProfileInfo> list, ref int activeCount)
         {
-            string name = element.GetProperty("Name").GetString() ?? "Unknown";
+            string name = element.TryGetProperty("Name", out var nameProp) ? (nameProp.GetString() ?? "Unknown") : "Unknown";
             
             bool isEnabled = false;
             if (element.TryGetProperty("Enabled", out var enabledProp))
@@ -149,27 +168,14 @@ namespace agilicomsptoolkit
                     isEnabled = s == "1" || string.Equals(s, "true", StringComparison.OrdinalIgnoreCase);
                 }
             }
-            
-            string GetActionString(JsonElement prop)
-            {
-                if (prop.ValueKind == JsonValueKind.Number)
-                {
-                    return prop.GetInt32() == 1 ? "Allow" : "Block";
-                }
-                if (prop.ValueKind == JsonValueKind.String)
-                {
-                    return prop.GetString() ?? "Block";
-                }
-                return "Block";
-            }
 
             string inbound = "Block";
             if (element.TryGetProperty("DefaultInboundAction", out var inboundProp))
-                inbound = GetActionString(inboundProp);
+                inbound = MapFirewallAction(inboundProp, isOutbound: false);
 
-            string outbound = "Block";
+            string outbound = "Allow";
             if (element.TryGetProperty("DefaultOutboundAction", out var outboundProp))
-                outbound = GetActionString(outboundProp);
+                outbound = MapFirewallAction(outboundProp, isOutbound: true);
 
             if (isEnabled) activeCount++;
 

@@ -393,10 +393,14 @@ namespace agilicomsptoolkit
             try
             {
                 _engine.Cancel();
+                _engine.Pcap.Dispose();
                 foreach (var t in _pingTargets) t.Stop();
                 _pcapTimer.Stop();
+                _lanScanner.Dispose();
                 _lanScanCts?.Cancel();
                 _lanScanCts?.Dispose();
+                _traceCts?.Cancel();
+                _traceCts?.Dispose();
                 _speedTestCts?.Cancel();
                 _speedTestCts?.Dispose();
                 _portProbeCts?.Cancel();
@@ -574,15 +578,22 @@ namespace agilicomsptoolkit
                         _lanDevices.Add(d);
                     }
                 }));
-                LogAuditAction($"LAN scan completed. Found {_lanDevices.Count} devices.");
+                LogAuditAction($"LAN scan completed. Found {devices.Count} devices.");
             }
             catch (OperationCanceledException)
             {
                 LogAuditAction("Cancelled local network (LAN) scan.");
             }
-
-            PanelLanScanProgress.Visibility = Visibility.Collapsed;
-            BtnStartLanScan.IsEnabled = true;
+            catch (Exception ex)
+            {
+                LogAuditAction($"LAN scan error: {ex.Message}");
+                ModernMessageBox.Show($"LAN scan failed: {ex.Message}", "LAN Scan Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                PanelLanScanProgress.Visibility = Visibility.Collapsed;
+                BtnStartLanScan.IsEnabled = true;
+            }
         }
 
         private void BtnStop_Click(object sender, RoutedEventArgs e)
@@ -716,7 +727,7 @@ namespace agilicomsptoolkit
                 for (int i = 0; i < testDetails.Length; i++)
                 {
                     if (i == 3) continue; // Skip Test 4 (Agilico STUN is hidden and informational only)
-                    bool failed = testDetails[i].Text.Contains("Fail");
+                    bool failed = testDetails[i].Text.Contains("Fail", StringComparison.OrdinalIgnoreCase);
                     resultCards[i].Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
                     if (failed)
                     {
@@ -725,7 +736,7 @@ namespace agilicomsptoolkit
                     }
                 }
 
-                if (success || !anyFailed)
+                if (success && !anyFailed)
                 {
                     TxtScorePass.Text = $"Score: {score}/100";
                     PanelSummaryPass.Visibility = Visibility.Visible;
@@ -747,7 +758,8 @@ namespace agilicomsptoolkit
                     
                     for (int i = 0; i < testDetails.Length; i++)
                     {
-                        if (testDetails[i].Text.Contains("Fail"))
+                        if (i == 3) continue;
+                        if (testDetails[i].Text.Contains("Fail", StringComparison.OrdinalIgnoreCase))
                         {
                             sb.AppendLine($"• Test {i + 1}: {testDetails[i].Text}");
                         }
@@ -814,18 +826,30 @@ namespace agilicomsptoolkit
         {
             if (sender is Button btn && btn.Tag is string url)
             {
-                try
+                OpenSafeWebUrl(url);
+            }
+        }
+
+        private static void OpenSafeWebUrl(string url)
+        {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                ModernMessageBox.Show("Blocked unsafe or invalid URL scheme.", "Blocked Link", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
                 {
-                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                    {
-                        FileName = url,
-                        UseShellExecute = true
-                    });
-                }
-                catch (Exception ex)
-                {
-                    ModernMessageBox.Show($"Unable to open link: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-                }
+                    FileName = uri.AbsoluteUri,
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                ModernMessageBox.Show($"Unable to open link: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -833,11 +857,14 @@ namespace agilicomsptoolkit
 
         #region Audit Logging
 
+        private static readonly object _auditLogLock = new();
+
         public void LogAuditAction(string actionText)
         {
+            string safeAction = Logger.Redact(actionText);
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                string logMsg = $"[{DateTime.Now:HH:mm:ss}]   AUDIT: {actionText}";
+                string logMsg = $"[{DateTime.Now:HH:mm:ss}]   AUDIT: {safeAction}";
                 TxtLogs.AppendText(logMsg + Environment.NewLine);
                 TxtLogs.ScrollToEnd();
             }));
@@ -847,8 +874,11 @@ namespace agilicomsptoolkit
                 string appDataDir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgilicoToolkit");
                 Directory.CreateDirectory(appDataDir);
                 string logFile = System.IO.Path.Combine(appDataDir, "audit_log.txt");
-                string fileMsg = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] AUDIT: {actionText}{Environment.NewLine}";
-                File.AppendAllText(logFile, fileMsg);
+                string fileMsg = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] AUDIT: {safeAction}{Environment.NewLine}";
+                lock (_auditLogLock)
+                {
+                    File.AppendAllText(logFile, fileMsg);
+                }
             }
             catch (Exception ex)
             {
@@ -920,7 +950,7 @@ namespace agilicomsptoolkit
                         if (p.Id == currentPid) continue;
 
                         string name = p.ProcessName.ToLower();
-                        if (name.Contains("agilico") && !name.Contains("diagnostic") && !name.Contains("checker"))
+                        if (name.Contains("agilico") && !name.Contains("diagnostic") && !name.Contains("checker") && !name.Contains("toolkit"))
                         {
                             try { exePath = p.MainModule?.FileName; } catch { }
                             // Attempt graceful close first
@@ -1472,7 +1502,7 @@ namespace agilicomsptoolkit
                 {
                     "https://speed.cloudflare.com/__down?bytes=100000000",
                     "https://cachefly.cachefly.net/100mb.test",
-                    "http://ipv4.download.thinkbroadband.com/100MB.zip",
+                    "https://ipv4.download.thinkbroadband.com/100MB.zip",
                     "https://speed.cloudflare.com/__down?bytes=100000000"
                 };
 
@@ -1803,19 +1833,8 @@ namespace agilicomsptoolkit
 
         private void Hyperlink_RequestNavigate(object sender, System.Windows.Navigation.RequestNavigateEventArgs e)
         {
-            try
-            {
-                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = e.Uri.AbsoluteUri,
-                    UseShellExecute = true
-                });
-                e.Handled = true;
-            }
-            catch (Exception ex)
-            {
-                ModernMessageBox.Show($"Unable to open link: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            OpenSafeWebUrl(e.Uri.AbsoluteUri);
+            e.Handled = true;
         }
 
         private void ImgLogo_MouseUp(object sender, MouseButtonEventArgs e)
@@ -1846,13 +1865,24 @@ namespace agilicomsptoolkit
 
             if (dialog.ShowDialog() == true)
             {
-                // Compare against SHA-256 hash of the engineer password (not the plaintext)
-                const string HashedEngineerPassword = "d71dd957a89911bd0b4e8182e2ffe6284b89e4354eb0b0a36ae0e8c9ee4dfa7d";
-                using var sha = SHA256.Create();
-                byte[] inputHash = sha.ComputeHash(Encoding.UTF8.GetBytes(dialog.Password));
-                string inputHex = BitConverter.ToString(inputHash).Replace("-", "").ToLowerInvariant();
+                // Compare against SHA-256 hash of the engineer password (not plaintext), using constant-time comparison.
+                // Supports optional AGILICO_ENGINEER_PASSWORD_HASH env override for enterprise deployments.
+                const string DefaultHashedEngineerPassword = "d71dd957a89911bd0b4e8182e2ffe6284b89e4354eb0b0a36ae0e8c9ee4dfa7d";
+                string configuredHash = Environment.GetEnvironmentVariable("AGILICO_ENGINEER_PASSWORD_HASH")?.Trim() ?? string.Empty;
+                string expectedHex = configuredHash.Length == 64 ? configuredHash : DefaultHashedEngineerPassword;
 
-                if (inputHex == HashedEngineerPassword)
+                byte[] inputHash = SHA256.HashData(Encoding.UTF8.GetBytes(dialog.Password));
+                byte[] expectedBytes;
+                try
+                {
+                    expectedBytes = Convert.FromHexString(expectedHex);
+                }
+                catch (FormatException)
+                {
+                    expectedBytes = Convert.FromHexString(DefaultHashedEngineerPassword);
+                }
+
+                if (expectedBytes.Length == inputHash.Length && CryptographicOperations.FixedTimeEquals(inputHash, expectedBytes))
                 {
                     BtnItTools.Visibility = Visibility.Visible;
                     BtnNetTools.Visibility = Visibility.Visible;
@@ -2438,7 +2468,7 @@ namespace agilicomsptoolkit
 
             try
             {
-                string url = $"https://ip-api.com/json/{ipAddress}?fields=status,message,country,city,as";
+                string url = $"https://ip-api.com/json/{Uri.EscapeDataString(ipAddress)}?fields=status,message,country,city,as";
                 string json = await _geoIpHttpClient.GetStringAsync(url);
 
                 using var jsonDoc = System.Text.Json.JsonDocument.Parse(json);
@@ -2518,7 +2548,7 @@ namespace agilicomsptoolkit
             {
                 var psi = new System.Diagnostics.ProcessStartInfo
                 {
-                    FileName = "netstat.exe",
+                    FileName = System.IO.Path.Combine(Environment.SystemDirectory, "netstat.exe"),
                     Arguments = "-ano",
                     UseShellExecute = false,
                     RedirectStandardOutput = true,

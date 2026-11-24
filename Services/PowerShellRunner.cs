@@ -48,7 +48,8 @@ namespace agilicomsptoolkit.Services
                 using var timeoutCts = new CancellationTokenSource(effectiveTimeout);
                 using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
-                var psi = new ProcessStartInfo("powershell.exe", $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\"")
+                string psExe = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+                var psi = new ProcessStartInfo(psExe, $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\"")
                 {
                     CreateNoWindow = true,
                     UseShellExecute = false,

@@ -48,7 +48,7 @@ namespace agilicomsptoolkit
                 {
                     StartInfo = new ProcessStartInfo
                     {
-                        FileName = "powershell.exe",
+                        FileName = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                         Arguments = $"-NoProfile -Command \"{jsonCommand}\"",
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
@@ -80,9 +80,9 @@ namespace agilicomsptoolkit
                         {
                             Adapters.Add(new NetworkAdapterInfo 
                             { 
-                                Name = element.GetProperty("Name").GetString() ?? "Unknown", 
-                                Description = element.GetProperty("InterfaceDescription").GetString() ?? "", 
-                                Status = element.GetProperty("Status").GetString() ?? "" 
+                                Name = element.TryGetProperty("Name", out var nProp) ? (nProp.GetString() ?? "Unknown") : "Unknown", 
+                                Description = element.TryGetProperty("InterfaceDescription", out var dProp) ? (dProp.GetString() ?? "") : "", 
+                                Status = element.TryGetProperty("Status", out var sProp) ? (sProp.GetString() ?? "") : "" 
                             });
                         }
                     }
@@ -91,9 +91,9 @@ namespace agilicomsptoolkit
                         // Single item returned
                         Adapters.Add(new NetworkAdapterInfo 
                         { 
-                            Name = doc.RootElement.GetProperty("Name").GetString() ?? "Unknown", 
-                            Description = doc.RootElement.GetProperty("InterfaceDescription").GetString() ?? "", 
-                            Status = doc.RootElement.GetProperty("Status").GetString() ?? "" 
+                            Name = doc.RootElement.TryGetProperty("Name", out var nProp) ? (nProp.GetString() ?? "Unknown") : "Unknown", 
+                            Description = doc.RootElement.TryGetProperty("InterfaceDescription", out var dProp) ? (dProp.GetString() ?? "") : "", 
+                            Status = doc.RootElement.TryGetProperty("Status", out var sProp) ? (sProp.GetString() ?? "") : "" 
                         });
                     }
 
@@ -148,7 +148,7 @@ namespace agilicomsptoolkit
                     {
                         StartInfo = new ProcessStartInfo
                         {
-                            FileName = "powershell.exe",
+                            FileName = System.IO.Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
                             Arguments = $"-NoProfile -Command \"{script}\"",
                             RedirectStandardOutput = true,
                             RedirectStandardError = true,

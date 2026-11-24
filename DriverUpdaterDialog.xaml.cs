@@ -75,18 +75,22 @@ namespace agilicomsptoolkit
                 await Task.Run(() =>
                 {
                     using var searcher = new ManagementObjectSearcher("SELECT DeviceName, DeviceClass, Manufacturer, DriverVersion, DriverDate FROM Win32_PnPSignedDriver WHERE DeviceName IS NOT NULL AND DriverVersion IS NOT NULL");
-                    foreach (ManagementObject obj in searcher.Get())
+                    using var collection = searcher.Get();
+                    foreach (ManagementObject obj in collection)
                     {
-                        string name = obj["DeviceName"]?.ToString()?.Trim() ?? string.Empty;
-                        if (name.Length == 0) continue;
-                        _allDrivers.Add(new DriverItem
+                        using (obj)
                         {
-                            DeviceName = name,
-                            DeviceClass = obj["DeviceClass"]?.ToString()?.Trim() ?? "Other",
-                            Manufacturer = obj["Manufacturer"]?.ToString()?.Trim() ?? "Generic / Microsoft",
-                            DriverVersion = obj["DriverVersion"]?.ToString()?.Trim() ?? "Unknown",
-                            DriverDate = obj["DriverDate"]?.ToString()?.Trim() ?? string.Empty
-                        });
+                            string name = obj["DeviceName"]?.ToString()?.Trim() ?? string.Empty;
+                            if (name.Length == 0) continue;
+                            _allDrivers.Add(new DriverItem
+                            {
+                                DeviceName = name,
+                                DeviceClass = obj["DeviceClass"]?.ToString()?.Trim() ?? "Other",
+                                Manufacturer = obj["Manufacturer"]?.ToString()?.Trim() ?? "Generic / Microsoft",
+                                DriverVersion = obj["DriverVersion"]?.ToString()?.Trim() ?? "Unknown",
+                                DriverDate = obj["DriverDate"]?.ToString()?.Trim() ?? string.Empty
+                            });
+                        }
                     }
                 });
                 ApplyFilter();
@@ -135,10 +139,17 @@ namespace agilicomsptoolkit
             TxtStatus.Text = "Scanning PnP bus for hardware changes...";
             try
             {
-                var psi = new ProcessStartInfo("pnputil.exe") { UseShellExecute = false, CreateNoWindow = true };
+                string pnputilExe = Path.Combine(Environment.SystemDirectory, "pnputil.exe");
+                var psi = new ProcessStartInfo(pnputilExe) { UseShellExecute = false, CreateNoWindow = true };
                 psi.ArgumentList.Add("/scan-devices");
                 using var p = Process.Start(psi) ?? throw new InvalidOperationException("pnputil.exe could not be started.");
-                await p.WaitForExitAsync();
+                using var timeoutCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(60));
+                try { await p.WaitForExitAsync(timeoutCts.Token); }
+                catch (OperationCanceledException)
+                {
+                    try { if (!p.HasExited) p.Kill(true); } catch { }
+                    throw new TimeoutException("PnP device scan timed out after 60 seconds.");
+                }
                 if (p.ExitCode != 0) throw new InvalidOperationException($"pnputil exited with code {p.ExitCode}.");
                 await RefreshInstalledDriversAsync();
                 ModernMessageBox.Show("PnP hardware bus scan completed.", "Scan Complete", MessageBoxButton.OK, MessageBoxImage.Information);

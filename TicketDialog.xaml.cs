@@ -201,11 +201,14 @@ namespace agilicomsptoolkit
         private static string CsvEscape(string field)
         {
             if (string.IsNullOrEmpty(field)) return "";
-            if (field.Contains(',') || field.Contains('"') || field.Contains('\n') || field.Contains('\r'))
+            string safe = (field[0] == '=' || field[0] == '+' || field[0] == '-' || field[0] == '@' || field[0] == '\t' || field[0] == '\r')
+                ? "'" + field
+                : field;
+            if (safe.Contains(',') || safe.Contains('"') || safe.Contains('\n') || safe.Contains('\r'))
             {
-                return "\"" + field.Replace("\"", "\"\"") + "\"";
+                return "\"" + safe.Replace("\"", "\"\"") + "\"";
             }
-            return field;
+            return safe;
         }
     }
 }

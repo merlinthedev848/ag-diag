@@ -65,12 +65,17 @@ namespace agilicomsptoolkit
                             table.Columns.Add(prop.Name, typeof(string));
                         }
 
-                        // Add rows
+                        // Add rows (dynamically adding columns if later objects have extra keys)
                         foreach (JsonElement rowObj in root.EnumerateArray())
                         {
+                            if (rowObj.ValueKind != JsonValueKind.Object) continue;
                             DataRow row = table.NewRow();
                             foreach (JsonProperty prop in rowObj.EnumerateObject())
                             {
+                                if (!table.Columns.Contains(prop.Name))
+                                {
+                                    table.Columns.Add(prop.Name, typeof(string));
+                                }
                                 row[prop.Name] = prop.Value.ToString();
                             }
                             table.Rows.Add(row);
@@ -114,7 +119,7 @@ namespace agilicomsptoolkit
             {
                 if (Owner is MainWindow mainWindow) mainWindow.LogAuditAction("Launched Disk Cleanup utility.");
                 
-                Process.Start(new ProcessStartInfo
+                using var _ = Process.Start(new ProcessStartInfo
                 {
                     FileName = "cleanmgr.exe",
                     UseShellExecute = true
@@ -135,7 +140,7 @@ namespace agilicomsptoolkit
             {
                 if (Owner is MainWindow mainWindow) mainWindow.LogAuditAction("Launched Disk Defragmenter utility.");
 
-                Process.Start(new ProcessStartInfo
+                using var _ = Process.Start(new ProcessStartInfo
                 {
                     FileName = "dfrgui.exe",
                     UseShellExecute = true
@@ -203,9 +208,9 @@ namespace agilicomsptoolkit
             {
                 if (Owner is MainWindow mainWindow) mainWindow.LogAuditAction("Initiated global software update via winget.");
 
-                Process.Start(new ProcessStartInfo
+                using var _ = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "cmd.exe",
+                    FileName = System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe"),
                     Arguments = "/c winget upgrade --all & pause",
                     UseShellExecute = true
                 });

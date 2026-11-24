@@ -246,9 +246,9 @@ namespace agilicomsptoolkit
                 BtnUpdateSoftware.IsEnabled = false;
                 BtnUpdateSoftware.Content = "Updating...";
 
-                var proc = Process.Start(new ProcessStartInfo
+                using var proc = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "cmd.exe",
+                    FileName = System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe"),
                     Arguments = "/c winget upgrade --all & pause",
                     UseShellExecute = true
                 });

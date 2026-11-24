@@ -16,21 +16,22 @@ namespace agilicomsptoolkit
                     this.IsEnabled = false;
                     LogAuditAction("Executed Network Configuration Reset (ipconfig flushdns/release/renew).");
                     
-                    using var p1 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ipconfig", "/flushdns") { CreateNoWindow = true, UseShellExecute = false });
+                    string ipconfigExe = System.IO.Path.Combine(Environment.SystemDirectory, "ipconfig.exe");
+                    using var p1 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ipconfigExe, "/flushdns") { CreateNoWindow = true, UseShellExecute = false });
                     if (p1 != null)
                     {
                         using var cts1 = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
                         try { await p1.WaitForExitAsync(cts1.Token); } catch (OperationCanceledException) { try { if (!p1.HasExited) p1.Kill(true); } catch { } }
                     }
                     
-                    using var p2 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ipconfig", "/release") { CreateNoWindow = true, UseShellExecute = false });
+                    using var p2 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ipconfigExe, "/release") { CreateNoWindow = true, UseShellExecute = false });
                     if (p2 != null)
                     {
                         using var cts2 = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
                         try { await p2.WaitForExitAsync(cts2.Token); } catch (OperationCanceledException) { try { if (!p2.HasExited) p2.Kill(true); } catch { } }
                     }
                     
-                    using var p3 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ipconfig", "/renew") { CreateNoWindow = true, UseShellExecute = false });
+                    using var p3 = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ipconfigExe, "/renew") { CreateNoWindow = true, UseShellExecute = false });
                     if (p3 != null)
                     {
                         using var cts3 = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(30));

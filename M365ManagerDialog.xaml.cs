@@ -16,6 +16,7 @@ namespace agilicomsptoolkit
     public partial class M365ManagerDialog : Window
     {
         private readonly List<string> _tempFiles = new();
+        private readonly object _tempFilesLock = new();
 
         public M365ManagerDialog()
         {
@@ -26,7 +27,13 @@ namespace agilicomsptoolkit
         protected override void OnClosed(EventArgs e)
         {
             base.OnClosed(e);
-            foreach (string file in _tempFiles.ToArray())
+            string[] files;
+            lock (_tempFilesLock)
+            {
+                files = _tempFiles.ToArray();
+                _tempFiles.Clear();
+            }
+            foreach (string file in files)
             {
                 try { if (File.Exists(file)) File.Delete(file); } catch { }
             }
@@ -84,8 +91,9 @@ namespace agilicomsptoolkit
                     catch { }
                     finally
                     {
+                        proc.Dispose();
                         DeleteTempScript(tempPath);
-                        if (callback != null && !Dispatcher.HasShutdownStarted) Dispatcher.Invoke(callback);
+                        if (callback != null && !Dispatcher.HasShutdownStarted) _ = Dispatcher.InvokeAsync(callback);
                     }
                 });
             }
@@ -103,14 +111,14 @@ namespace agilicomsptoolkit
             string tempPath = Path.Combine(tempDir, $"m365-{Guid.NewGuid():N}.ps1");
             using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.Read))
             using (var writer = new StreamWriter(stream, new UTF8Encoding(false))) writer.Write(script);
-            _tempFiles.Add(tempPath);
+            lock (_tempFilesLock) { _tempFiles.Add(tempPath); }
             return tempPath;
         }
 
         private void DeleteTempScript(string path)
         {
             try { if (File.Exists(path)) File.Delete(path); } catch { }
-            _tempFiles.Remove(path);
+            lock (_tempFilesLock) { _tempFiles.Remove(path); }
         }
 
         private static string GetPowerShellPath() =>
@@ -263,10 +271,12 @@ namespace agilicomsptoolkit
         private void FormInputChanged(object sender, EventArgs e) => GeneratePreviewScript();
         private void TabControl_SelectionChanged(object sender, SelectionChangedEventArgs e) => GeneratePreviewScript();
 
-        private static string EscapePowerShellString(string input)
+        internal static string EscapePowerShellString(string input)
         {
             if (string.IsNullOrEmpty(input)) return string.Empty;
-            return input.Replace("`", "``").Replace("\"", "`\"").Replace("$", "`$");
+            // Strip CR/LF/NUL to prevent breaking out of double-quoted PowerShell strings into new statements
+            string singleLine = input.Replace("\r", string.Empty).Replace("\n", string.Empty).Replace("\0", string.Empty);
+            return singleLine.Replace("`", "``").Replace("\"", "`\"").Replace("$", "`$");
         }
 
         private void GeneratePreviewScript()
