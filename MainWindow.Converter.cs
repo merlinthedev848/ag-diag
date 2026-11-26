@@ -70,20 +70,24 @@ namespace agilicomsptoolkit
             {
                 try
                 {
-                    var sb = new System.Text.StringBuilder(500);
-                    uint count = DragQueryFile(wParam, 0xFFFFFFFF, sb, 0);
+                    uint count = DragQueryFile(wParam, 0xFFFFFFFF, null!, 0);
                     if (count > 0)
                     {
-                        DragQueryFile(wParam, 0, sb, (uint)sb.Capacity);
-                        string filePath = sb.ToString();
-
-                        if (!string.IsNullOrEmpty(filePath))
+                        uint requiredChars = DragQueryFile(wParam, 0, null!, 0);
+                        if (requiredChars > 0)
                         {
-                            Dispatcher.InvokeAsync(async () =>
+                            var sb = new System.Text.StringBuilder((int)requiredChars + 1);
+                            DragQueryFile(wParam, 0, sb, (uint)sb.Capacity);
+                            string filePath = sb.ToString();
+
+                            if (!string.IsNullOrEmpty(filePath))
                             {
-                                SelectTab(3, BtnConverter);
-                                await ProcessMediaFileAsync(filePath);
-                            });
+                                Dispatcher.InvokeAsync(async () =>
+                                {
+                                    SelectTab(3, BtnConverter);
+                                    await ProcessMediaFileAsync(filePath);
+                                });
+                            }
                         }
                     }
                 }

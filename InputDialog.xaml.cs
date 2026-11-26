@@ -23,7 +23,8 @@ namespace agilicomsptoolkit
 
         private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            DragMove();
+            if (e.ChangedButton == MouseButton.Left)
+                DragMove();
         }
 
         private void BtnCancel_Click(object sender, RoutedEventArgs e)

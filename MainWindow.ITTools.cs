@@ -104,7 +104,7 @@ namespace agilicomsptoolkit
         {
             LogAuditAction("Executed Group Policy analysis report.");
             // Keeping plain text dump for unstructured tools
-            await RunITToolAsync("Group Policy Utility", "gpresult /R");
+            await RunITToolAsync("Group Policy Utility", "& \"$env:SystemRoot\\System32\\gpresult.exe\" /R");
         }
 
         private void BtnFirewall_Click(object sender, RoutedEventArgs e)
@@ -118,7 +118,7 @@ namespace agilicomsptoolkit
         {
             LogAuditAction("Executed System Power & Uptime analysis report.");
             // Keeping plain text dump for unstructured tools
-            await RunITToolAsync("System Uptime & Power", "powercfg /requests");
+            await RunITToolAsync("System Uptime & Power", "& \"$env:SystemRoot\\System32\\powercfg.exe\" /requests");
         }
 
         private void BtnStartupApps_Click(object sender, RoutedEventArgs e)

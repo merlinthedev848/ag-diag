@@ -951,6 +951,20 @@ namespace agilicomsptoolkit
             }
         }
 
+        private static bool PollWithCancellation(Socket socket, int timeoutMs, CancellationToken token)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (token.IsCancellationRequested) return false;
+                int remainingMs = (int)Math.Min(100, timeoutMs - sw.ElapsedMilliseconds);
+                if (remainingMs <= 0) break;
+                if (socket.Poll(remainingMs * 1000, SelectMode.SelectRead))
+                    return true;
+            }
+            return false;
+        }
+
         private async Task<bool> QueryDnsServerAsync(string dnsServer, string hostname, CancellationToken token)
         {
             try
@@ -1005,7 +1019,7 @@ namespace agilicomsptoolkit
                     try
                     {
                         client.Client.SendTo(data, endpoint);
-                        if (client.Client.Poll(2_000_000, SelectMode.SelectRead))
+                        if (PollWithCancellation(client.Client, 2000, token))
                         {
                             byte[] recvBuffer = new byte[2048];
                             EndPoint senderEp = new IPEndPoint(IPAddress.Any, 0);
@@ -1229,7 +1243,7 @@ namespace agilicomsptoolkit
                     try
                     {
                         client.Client.SendTo(ntpData, endPoint);
-                        if (client.Client.Poll(2_000_000, SelectMode.SelectRead))
+                        if (PollWithCancellation(client.Client, 2000, token))
                         {
                             byte[] recvBuffer = new byte[2048];
                             EndPoint senderEp = new IPEndPoint(IPAddress.Any, 0);
@@ -1644,7 +1658,7 @@ namespace agilicomsptoolkit
                         Log($"Sending OPTIONS payload with dummy Via IP {fakeLocalIp}...");
                         udpClient.Client.SendTo(bytes, endpoint);
                         
-                        if (udpClient.Client.Poll(2_500_000, SelectMode.SelectRead))
+                        if (PollWithCancellation(udpClient.Client, 2500, token))
                         {
                             byte[] recvBuf = new byte[2048];
                             EndPoint senderEp = new IPEndPoint(IPAddress.Any, 0);
@@ -1798,8 +1812,8 @@ namespace agilicomsptoolkit
 
                         try
                         {
-                            // Use non-blocking Socket.Poll (300ms timeout = 300,000 microseconds) to avoid Task cancellation exceptions
-                            if (client.Client.Poll(300_000, SelectMode.SelectRead))
+                            // Use cancellable Socket.Poll (300ms timeout) to avoid Task cancellation exceptions while remaining responsive to Stop
+                            if (PollWithCancellation(client.Client, 300, token))
                             {
                                 byte[] recvBuffer = new byte[2048];
                                 EndPoint senderEp = new IPEndPoint(IPAddress.Any, 0);
@@ -1839,7 +1853,7 @@ namespace agilicomsptoolkit
 
                         if (packetDelayMs > 0 && !token.IsCancellationRequested)
                         {
-                            Thread.Sleep(packetDelayMs);
+                            token.WaitHandle.WaitOne(packetDelayMs);
                         }
                     }
 
@@ -2009,8 +2023,8 @@ namespace agilicomsptoolkit
                     {
                         client.Client.SendTo(stunRequest, endPoint);
 
-                        // Use non-blocking Socket.Poll (1500ms timeout = 1,500,000 microseconds)
-                        if (client.Client.Poll(1_500_000, SelectMode.SelectRead))
+                        // Use cancellable Socket.Poll (1500ms timeout)
+                        if (PollWithCancellation(client.Client, 1500, token))
                         {
                             byte[] recvBuffer = new byte[2048];
                             EndPoint senderEp = new IPEndPoint(IPAddress.Any, 0);
@@ -2260,13 +2274,15 @@ namespace agilicomsptoolkit
             }
         }
 
-        private (IPAddress? ip, int port) ParseStunResponse(byte[] response)
+        internal (IPAddress? ip, int port) ParseStunResponse(byte[] response)
         {
+            if (response == null || response.Length < 20) return (null, 0);
             int messageLength = (response[2] << 8) | response[3];
             int index = 20;
 
             IPAddress? mappedIp = null;
             int mappedPort = 0;
+            bool hasXorMapped = false;
 
             while (index < 20 + messageLength && index + 4 <= response.Length)
             {
@@ -2277,7 +2293,7 @@ namespace agilicomsptoolkit
                 if (valIndex + attrLen > response.Length)
                     break;
 
-                if (attrType == 0x0001) // MAPPED-ADDRESS
+                if (attrType == 0x0001 && !hasXorMapped) // MAPPED-ADDRESS (only use if XOR-MAPPED-ADDRESS was not already parsed)
                 {
                     if (attrLen >= 8 && response[valIndex + 1] == 0x01) // IPv4
                     {
@@ -2287,7 +2303,7 @@ namespace agilicomsptoolkit
                         mappedIp = new IPAddress(ipBytes);
                     }
                 }
-                else if (attrType == 0x0020 || attrType == 0x8020) // XOR-MAPPED-ADDRESS
+                else if (attrType == 0x0020 || attrType == 0x8020) // XOR-MAPPED-ADDRESS (takes precedence per RFC 5389)
                 {
                     if (attrLen >= 8 && response[valIndex + 1] == 0x01)
                     {
@@ -2300,6 +2316,7 @@ namespace agilicomsptoolkit
                         ipBytes[2] = (byte)(response[valIndex + 6] ^ 0xA4);
                         ipBytes[3] = (byte)(response[valIndex + 7] ^ 0x42);
                         mappedIp = new IPAddress(ipBytes);
+                        hasXorMapped = true;
                     }
                 }
 

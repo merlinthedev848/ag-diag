@@ -119,7 +119,7 @@ namespace agilicomsptoolkit
                 if (Owner is MainWindow mainWindow) mainWindow.LogAuditAction("Launched Disk Cleanup utility.");
                 using var proc = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "cleanmgr.exe",
+                    FileName = Path.Combine(Environment.SystemDirectory, "cleanmgr.exe"),
                     UseShellExecute = true
                 });
             }
@@ -139,7 +139,7 @@ namespace agilicomsptoolkit
                 if (Owner is MainWindow mainWindow) mainWindow.LogAuditAction("Launched Disk Defragmenter utility.");
                 using var proc = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "dfrgui.exe",
+                    FileName = Path.Combine(Environment.SystemDirectory, "dfrgui.exe"),
                     UseShellExecute = true
                 });
             }

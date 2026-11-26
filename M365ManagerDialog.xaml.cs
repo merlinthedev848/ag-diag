@@ -122,9 +122,7 @@ namespace agilicomsptoolkit
         }
 
         private static string GetPowerShellPath() =>
-            Environment.GetEnvironmentVariable("PROCESSOR_ARCHITEW6432") != null || Environment.Is64BitOperatingSystem
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe")
-                : "powershell.exe";
+            Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
 
         private async void Window_Loaded(object sender, RoutedEventArgs e)
         {
@@ -274,9 +272,23 @@ namespace agilicomsptoolkit
         internal static string EscapePowerShellString(string input)
         {
             if (string.IsNullOrEmpty(input)) return string.Empty;
-            // Strip CR/LF/NUL to prevent breaking out of double-quoted PowerShell strings into new statements
-            string singleLine = input.Replace("\r", string.Empty).Replace("\n", string.Empty).Replace("\0", string.Empty);
-            return singleLine.Replace("`", "``").Replace("\"", "`\"").Replace("$", "`$");
+            // Strip CR/LF/NUL and Unicode line separators (NEL/LS/PS) to prevent breaking out of double-quoted PowerShell strings into new statements
+            string singleLine = input
+                .Replace("\r", string.Empty)
+                .Replace("\n", string.Empty)
+                .Replace("\0", string.Empty)
+                .Replace("\u0085", string.Empty)
+                .Replace("\u2028", string.Empty)
+                .Replace("\u2029", string.Empty);
+            // Escape backtick, dollar, ASCII double-quote, and Unicode smart double-quotes recognized by Windows PowerShell 5.1 tokenizer
+            return singleLine
+                .Replace("`", "``")
+                .Replace("\"", "`\"")
+                .Replace("\u201C", "`\u201C")
+                .Replace("\u201D", "`\u201D")
+                .Replace("\u201E", "`\u201E")
+                .Replace("\u201F", "`\u201F")
+                .Replace("$", "`$");
         }
 
         private void GeneratePreviewScript()
@@ -359,7 +371,7 @@ namespace agilicomsptoolkit
                 sb.AppendLine("Connect-MgGraph -Scopes 'Group.ReadWrite.All'");
                 sb.AppendLine($"$targetUser = Get-MgUser -UserId \"{member}\"");
                 if (operation.StartsWith("Add", StringComparison.OrdinalIgnoreCase))
-                    sb.AppendLine(isOwner ? $"Add-MgGroupOwnerByRef -GroupId \"{group}\" -OdataId $targetUser.Id" : $"Add-MgGroupMemberByRef -GroupId \"{group}\" -OdataId $targetUser.Id");
+                    sb.AppendLine(isOwner ? $"Add-MgGroupOwnerByRef -GroupId \"{group}\" -OdataId \"https://graph.microsoft.com/v1.0/directoryObjects/$($targetUser.Id)\"" : $"Add-MgGroupMemberByRef -GroupId \"{group}\" -OdataId \"https://graph.microsoft.com/v1.0/directoryObjects/$($targetUser.Id)\"");
                 else
                     sb.AppendLine(isOwner ? $"Remove-MgGroupOwnerByRef -GroupId \"{group}\" -DirectoryObjectId $targetUser.Id" : $"Remove-MgGroupMemberByRef -GroupId \"{group}\" -DirectoryObjectId $targetUser.Id");
             }

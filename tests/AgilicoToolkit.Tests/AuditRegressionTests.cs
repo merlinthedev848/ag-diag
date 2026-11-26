@@ -106,13 +106,65 @@ public class AuditRegressionTests
     [TestMethod]
     public void M365ManagerDialog_EscapePowerShellString_StripsNewlinesAndEscapesSpecialChars()
     {
-        string malicious = "user@contoso.com\"\r\nStart-Process calc.exe\n$env:SECRET`test";
+        string malicious = "user@contoso.com\"\r\nStart-Process calc.exe\n$env:SECRET`test\u2028\u201Dinjected";
         string escaped = agilicomsptoolkit.M365ManagerDialog.EscapePowerShellString(malicious);
 
         Assert.IsFalse(escaped.Contains('\r'));
         Assert.IsFalse(escaped.Contains('\n'));
+        Assert.IsFalse(escaped.Contains('\u2028'));
         Assert.IsTrue(escaped.Contains("`\""));
+        Assert.IsTrue(escaped.Contains("`\u201D"));
         Assert.IsTrue(escaped.Contains("`$env:SECRET"));
         Assert.IsTrue(escaped.Contains("``test"));
+    }
+
+    [TestMethod]
+    public void VoipTools_ParseSrvResponse_HandlesTruncatedQuestionsBlockGracefully()
+    {
+        // Malformed DNS response claiming QDCOUNT = 100 but containing no question bytes
+        byte[] malformed = new byte[]
+        {
+            0x12, 0x34,
+            0x81, 0x80,
+            0x00, 0x64, // QDCOUNT = 100
+            0x00, 0x01, // ANCOUNT = 1
+            0x00, 0x00,
+            0x00, 0x00
+        };
+
+        var records = agilicomsptoolkit.VoipTools.ParseSrvResponse(malformed);
+        Assert.AreEqual(0, records.Count);
+    }
+
+    [TestMethod]
+    public void NetworkEngine_ParseStunResponse_PrioritizesXorMappedAddressOverMappedAddress()
+    {
+        var engine = new agilicomsptoolkit.NetworkEngine();
+
+        // Build STUN Binding Success Response with XOR-MAPPED-ADDRESS (203.0.113.5:54321)
+        // followed by a NAT-ALG-mangled MAPPED-ADDRESS (192.168.1.10:5060)
+        int xorPort = 54321 ^ 0x2112;
+        var packet = new List<byte>
+        {
+            0x01, 0x01, // Binding Success Response
+            0x00, 0x18, // Message Length = 24 bytes (two 12-byte attributes)
+            0x21, 0x12, 0xA4, 0x42, // Magic Cookie
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, // Transaction ID
+            // Attribute 1: XOR-MAPPED-ADDRESS (0x0020), len 8, family IPv4 (0x01)
+            0x00, 0x20, 0x00, 0x08,
+            0x00, 0x01,
+            (byte)(xorPort >> 8), (byte)(xorPort & 0xFF),
+            (byte)(203 ^ 0x21), (byte)(0 ^ 0x12), (byte)(113 ^ 0xA4), (byte)(5 ^ 0x42),
+            // Attribute 2: MAPPED-ADDRESS (0x0001), len 8, family IPv4 (0x01) -> 192.168.1.10:5060
+            0x00, 0x01, 0x00, 0x08,
+            0x00, 0x01,
+            0x13, 0xC4,
+            192, 168, 1, 10
+        };
+
+        var (ip, port) = engine.ParseStunResponse(packet.ToArray());
+        Assert.IsNotNull(ip);
+        Assert.AreEqual("203.0.113.5", ip.ToString());
+        Assert.AreEqual(54321, port);
     }
 }

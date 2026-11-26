@@ -72,8 +72,9 @@ namespace agilicomsptoolkit
             _filteredDrivers.Clear();
             try
             {
-                await Task.Run(() =>
+                var scannedDrivers = await Task.Run(() =>
                 {
+                    var list = new List<DriverItem>();
                     using var searcher = new ManagementObjectSearcher("SELECT DeviceName, DeviceClass, Manufacturer, DriverVersion, DriverDate FROM Win32_PnPSignedDriver WHERE DeviceName IS NOT NULL AND DriverVersion IS NOT NULL");
                     using var collection = searcher.Get();
                     foreach (ManagementObject obj in collection)
@@ -82,7 +83,7 @@ namespace agilicomsptoolkit
                         {
                             string name = obj["DeviceName"]?.ToString()?.Trim() ?? string.Empty;
                             if (name.Length == 0) continue;
-                            _allDrivers.Add(new DriverItem
+                            list.Add(new DriverItem
                             {
                                 DeviceName = name,
                                 DeviceClass = obj["DeviceClass"]?.ToString()?.Trim() ?? "Other",
@@ -92,7 +93,9 @@ namespace agilicomsptoolkit
                             });
                         }
                     }
+                    return list;
                 });
+                _allDrivers.AddRange(scannedDrivers);
                 ApplyFilter();
                 TxtStatus.Text = "Installed drivers loaded";
                 TxtSummary.Text = $"Total Installed Drivers: {_allDrivers.Count}";
@@ -334,7 +337,7 @@ $result = $installer.Install()
             {
                 var sfd = new SaveFileDialog { FileName = $"Driver_Inventory_{Environment.MachineName}_{DateTime.Now:yyyyMMdd_HHmm}.csv", Filter = "CSV files (*.csv)|*.csv|All files (*.*)|*.*" };
                 if (sfd.ShowDialog(this) != true) return;
-                static string Escape(string value) => $"\"{value.Replace("\"", "\"\"")}\"";
+                static string Escape(string value) => PingTracker.CsvEscape(value ?? string.Empty);
                 var sb = new StringBuilder("Device Name,Class,Manufacturer,Driver Version,Driver Date\r\n");
                 foreach (var d in _filteredDrivers) sb.AppendLine($"{Escape(d.DeviceName)},{Escape(d.DeviceClass)},{Escape(d.Manufacturer)},{Escape(d.DriverVersion)},{Escape(d.DriverDateDisplay)}");
                 File.WriteAllText(sfd.FileName, sb.ToString(), Encoding.UTF8);

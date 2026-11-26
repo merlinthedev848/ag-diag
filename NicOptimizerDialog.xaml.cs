@@ -130,12 +130,12 @@ namespace agilicomsptoolkit
                         "Get-NetAdapter -Physical | Disable-NetAdapterRsc -ErrorAction SilentlyContinue", // RSC can cause latency for VoIP
                         
                         // TCP/IP Stack Tuning
-                        "netsh int tcp set global autotuninglevel=normal",
-                        "netsh int tcp set heuristics disabled",
-                        "netsh int tcp set global ecncapability=disabled", // ECN can sometimes cause packet drops on unsupportive routers
-                        "netsh int tcp set global rss=enabled",
-                        "netsh int tcp set global timestamps=disabled",
-                        "netsh int tcp set global nonsackrttresiliency=disabled",
+                        "& \"$env:SystemRoot\\System32\\netsh.exe\" int tcp set global autotuninglevel=normal",
+                        "& \"$env:SystemRoot\\System32\\netsh.exe\" int tcp set heuristics disabled",
+                        "& \"$env:SystemRoot\\System32\\netsh.exe\" int tcp set global ecncapability=disabled", // ECN can sometimes cause packet drops on unsupportive routers
+                        "& \"$env:SystemRoot\\System32\\netsh.exe\" int tcp set global rss=enabled",
+                        "& \"$env:SystemRoot\\System32\\netsh.exe\" int tcp set global timestamps=disabled",
+                        "& \"$env:SystemRoot\\System32\\netsh.exe\" int tcp set global nonsackrttresiliency=disabled",
                         
                         // Windows Multimedia Network Throttling (Optimizes for VoIP and gaming/speed)
                         "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile' -Name 'NetworkThrottlingIndex' -Value 0xFFFFFFFF -ErrorAction SilentlyContinue",

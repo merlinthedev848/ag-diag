@@ -121,7 +121,7 @@ namespace agilicomsptoolkit
                 
                 using var _ = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "cleanmgr.exe",
+                    FileName = System.IO.Path.Combine(Environment.SystemDirectory, "cleanmgr.exe"),
                     UseShellExecute = true
                 });
             }
@@ -142,7 +142,7 @@ namespace agilicomsptoolkit
 
                 using var _ = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "dfrgui.exe",
+                    FileName = System.IO.Path.Combine(Environment.SystemDirectory, "dfrgui.exe"),
                     UseShellExecute = true
                 });
             }

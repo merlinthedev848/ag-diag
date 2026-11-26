@@ -189,6 +189,7 @@ namespace agilicomsptoolkit
             }
             Buffer.BlockCopy(payload, 0, packet, offset + transportLength, payload.Length);
             ushort transportChecksum = ComputeTransportChecksum(packet, offset, transportLength + payload.Length, (byte)(isUdp ? 17 : 6));
+            if (isUdp && transportChecksum == 0) transportChecksum = 0xFFFF;
             WriteUInt16(packet, offset + (isUdp ? 6 : 16), transportChecksum);
             WriteUInt16(packet, 10, 0);
             WriteUInt16(packet, 10, ComputeIpChecksum(packet, 0, 20));

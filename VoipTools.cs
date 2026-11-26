@@ -180,7 +180,9 @@ namespace agilicomsptoolkit
             // Skip questions block
             for (int i = 0; i < questions; i++)
             {
+                if (offset >= response.Length) return records;
                 SkipName(response, ref offset);
+                if (offset + 4 > response.Length) return records;
                 offset += 4; // Skip QTYPE and QCLASS
             }
 
@@ -197,7 +199,9 @@ namespace agilicomsptoolkit
                 offset += 2;
 
                 int rdOffset = offset;
-                if (type == 0x0021 && rdLen >= 6 && rdOffset + rdLen <= response.Length) // SRV Type (min 6 bytes: priority, weight, port)
+                if (rdOffset + rdLen > response.Length) break;
+
+                if (type == 0x0021 && rdLen >= 6) // SRV Type (min 6 bytes: priority, weight, port)
                 {
                     ushort priority = (ushort)((response[rdOffset] << 8) | response[rdOffset + 1]);
                     ushort weight = (ushort)((response[rdOffset + 2] << 8) | response[rdOffset + 3]);
