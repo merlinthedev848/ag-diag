@@ -150,7 +150,7 @@ namespace agilicomsptoolkit
 
             // Question domain name labels
             string fullName = $"{service.Trim().TrimEnd('.')}.{domain.Trim().TrimStart('.').TrimEnd('.')}";
-            string[] labels = fullName.Split('.');
+            string[] labels = fullName.Split('.', StringSplitOptions.RemoveEmptyEntries);
             foreach (var label in labels)
             {
                 byte[] labelBytes = Encoding.UTF8.GetBytes(label);

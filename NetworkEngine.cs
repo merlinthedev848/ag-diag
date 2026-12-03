@@ -988,7 +988,7 @@ namespace agilicomsptoolkit
                 query.AddRange(new byte[] { 0x00, 0x00 }); // Additional RRs: 0
 
                 // Question section: Domain name encoded as labels
-                var parts = hostname.Split('.');
+                var parts = hostname.Split('.', StringSplitOptions.RemoveEmptyEntries);
                 foreach (var part in parts)
                 {
                     query.Add((byte)part.Length);

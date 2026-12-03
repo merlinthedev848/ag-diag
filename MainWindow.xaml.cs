@@ -2153,8 +2153,9 @@ namespace agilicomsptoolkit
             
             string logContent = TxtLogs.Text;
             byte[] pcapBytes = _engine.Pcap.GetPcapBytes();
-            string pingTarget = _selectedPingTarget != null ? _selectedPingTarget.Target : "None";
-            Action<string> pingLogExporter = (path) => _selectedPingTarget?.Tracker.ExportLog(path);
+            bool hasPingResults = _selectedPingTarget != null && _selectedPingTarget.Tracker.GetAllResults().Count > 0;
+            string pingTarget = hasPingResults ? _selectedPingTarget!.Target : string.Empty;
+            Action<string>? pingLogExporter = hasPingResults ? (path) => _selectedPingTarget!.Tracker.ExportLog(path) : null;
 
             var ticketDialog = new TicketDialog(subject, body, logContent, pcapBytes, pingTarget, pingLogExporter, new System.Collections.Generic.List<LanDevice>(_lanDevices))
             {
