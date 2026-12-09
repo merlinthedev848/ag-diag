@@ -33,33 +33,44 @@ namespace agilicomsptoolkit
         public string RttDisplay => RttMs.HasValue ? $"{RttMs.Value:F1} ms" : "-";
     }
 
+    public class VoipReadinessAssessment
+    {
+        public double MosScore { get; set; }
+        public double RFactor { get; set; }
+        public string QualityGrade { get; set; } = string.Empty;
+        public string PrimaryBottleneck { get; set; } = "None";
+        public string Recommendation { get; set; } = string.Empty;
+        public bool IsVoiceReady { get; set; }
+    }
+
     public static class VoipTools
     {
         #region MOS Estimator Helper
 
         public static double CalculateMosScore(double latencyMs, double jitterMs, double lossPercentage)
         {
+            return AssessVoipReadiness(latencyMs, jitterMs, lossPercentage).MosScore;
+        }
+
+        public static VoipReadinessAssessment AssessVoipReadiness(double latencyMs, double jitterMs, double lossPercentage)
+        {
+            double safeLatency = Math.Max(0.0, latencyMs);
+            double safeJitter = Math.Max(0.0, jitterMs);
+            double safeLoss = Math.Clamp(lossPercentage, 0.0, 100.0);
+
             // Effective Latency (d)
-            double d = latencyMs + (2.0 * jitterMs) + 10.0;
+            double d = safeLatency + (2.0 * safeJitter) + 10.0;
 
             // Delay Impairment (Id)
-            double id;
-            if (d < 160.0)
-            {
-                id = d / 40.0;
-            }
-            else
-            {
-                id = (d / 40.0) + ((d - 160.0) / 10.0);
-            }
+            double id = d < 160.0
+                ? d / 40.0
+                : (d / 40.0) + ((d - 160.0) / 10.0);
 
             // Packet Loss Impairment (Ie)
-            // Impairment goes from 0 up to 95. Loss above 30% causes R-value to drop to 0.
-            double ie = 95.0 * (lossPercentage / (lossPercentage + 10.0));
+            double ie = 95.0 * (safeLoss / (safeLoss + 10.0));
 
             // R-value calculation (starts at 93.2 for standard G.711 codec)
-            double r = 93.2 - id - ie;
-            if (r < 0.0) r = 0.0;
+            double r = Math.Max(0.0, 93.2 - id - ie);
 
             // Convert R-value to MOS (1.0 to 4.4 range)
             double mos;
@@ -74,11 +85,47 @@ namespace agilicomsptoolkit
             else
             {
                 mos = 1.0 + (0.035 * r) + (r * (r - 60.0) * (100.0 - r) * 0.000007);
-                if (mos < 1.0) mos = 1.0;
-                if (mos > 4.4) mos = 4.4;
+                mos = Math.Clamp(mos, 1.0, 4.4);
             }
 
-            return Math.Round(mos, 2);
+            mos = Math.Round(mos, 2);
+
+            string grade = mos switch
+            {
+                >= 4.1 => "Excellent (Toll Quality)",
+                >= 3.6 => "Good",
+                >= 3.1 => "Fair (Noticeable Degradation)",
+                >= 2.5 => "Poor (Call Quality Issues)",
+                _ => "Critical (Unusable for Voice)"
+            };
+
+            string bottleneck = "None";
+            string recommendation = "Network metrics are well within VoIP quality thresholds.";
+            if (safeLoss >= 1.0 && ie >= id)
+            {
+                bottleneck = "Packet Loss";
+                recommendation = "Investigate WAN/Wi-Fi packet drops, check duplex mismatches, and enable QoS DSCP EF (46) for RTP media.";
+            }
+            else if (safeJitter >= 20.0)
+            {
+                bottleneck = "Jitter";
+                recommendation = "High jitter detected. Prioritize voice traffic with QoS/WMM and avoid congested links or VPN tunnels.";
+            }
+            else if (safeLatency >= 150.0)
+            {
+                bottleneck = "Latency";
+                recommendation = "High round-trip latency detected. Route voice traffic directly to regional SIP/media PoPs without hairpinning.";
+            }
+
+            return new VoipReadinessAssessment
+            {
+                MosScore = mos,
+                RFactor = Math.Round(r, 1),
+                QualityGrade = grade,
+                PrimaryBottleneck = bottleneck,
+                Recommendation = recommendation,
+                IsVoiceReady = mos >= 3.6
+            };
         }
 
         #endregion

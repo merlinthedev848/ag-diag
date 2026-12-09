@@ -12,6 +12,59 @@ using Microsoft.AspNetCore.SignalR.Client;
 
 namespace agilicomsptoolkit
 {
+    public sealed class DiagnosticCheckResult
+    {
+        public string Name { get; set; } = string.Empty;
+        public bool Executed { get; set; }
+        public bool Passed { get; set; }
+        public int Weight { get; set; }
+        public long DurationMs { get; set; }
+        public string Remediation { get; set; } = string.Empty;
+    }
+
+    public sealed class DiagnosticSummary
+    {
+        public DateTime GeneratedAtUtc { get; set; } = DateTime.UtcNow;
+        public int Score { get; set; }
+        public bool AllPassed { get; set; }
+        public string Grade { get; set; } = string.Empty;
+        public string PublicIpAddress { get; set; } = "-";
+        public double DownloadMbps { get; set; }
+        public double UploadMbps { get; set; }
+        public List<DiagnosticCheckResult> Checks { get; set; } = new List<DiagnosticCheckResult>();
+        public List<string> Remediations { get; set; } = new List<string>();
+
+        public string ToMarkdown()
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"# Agilico Network Diagnostic Report ({Score}/100 - {Grade})");
+            sb.AppendLine($"- **Generated (UTC):** {GeneratedAtUtc:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"- **Public IP:** {PublicIpAddress}");
+            if (DownloadMbps > 0 || UploadMbps > 0)
+            {
+                sb.AppendLine($"- **Speed Test:** {DownloadMbps:F1} Mbps Down / {UploadMbps:F1} Mbps Up");
+            }
+            sb.AppendLine();
+            sb.AppendLine("| Check | Status | Weight | Duration |");
+            sb.AppendLine("|---|---|---:|---:|");
+            foreach (var c in Checks)
+            {
+                string status = !c.Executed ? "Skipped" : (c.Passed ? "Passed" : "Failed");
+                sb.AppendLine($"| {c.Name} | {status} | {c.Weight} | {c.DurationMs} ms |");
+            }
+            if (Remediations.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("## Recommended Remediations");
+                foreach (var r in Remediations)
+                {
+                    sb.AppendLine($"- {r}");
+                }
+            }
+            return sb.ToString();
+        }
+    }
+
     public class NetworkEngine
     {
         public delegate void LogHandler(string message, bool isError = false);
@@ -37,6 +90,7 @@ namespace agilicomsptoolkit
         
         public double LastDownloadMbps { get; set; } = 0;
         public double LastUploadMbps { get; set; } = 0;
+        public DiagnosticSummary? LastDiagnosticSummary { get; private set; }
 
         // Selected tests to run (index 0 to 9)
         public bool[] SelectedTests { get; set; } = new bool[10] { true, true, true, true, true, true, true, true, true, true };
@@ -651,11 +705,21 @@ namespace agilicomsptoolkit
             {
                 await RunEnvironmentScanAsync(token);
 
+                var checkDurationsMs = new long[10];
+                async Task<bool> TimedCheckAsync(int index, Func<Task<bool>> action)
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    bool ok = await action().ConfigureAwait(false);
+                    sw.Stop();
+                    checkDurationsMs[index] = sw.ElapsedMilliseconds;
+                    return ok;
+                }
+
                 // Test 1: DNS Domain Resolution & Google DNS
                 bool dnsPass = true;
                 if (SelectedTests[0])
                 {
-                    dnsPass = await RunDnsTestsAsync(token);
+                    dnsPass = await TimedCheckAsync(0, () => RunDnsTestsAsync(token));
                 }
                 else
                 {
@@ -693,7 +757,7 @@ namespace agilicomsptoolkit
                 bool httpPass = true;
                 if (SelectedTests[1])
                 {
-                    httpPass = await RunHttpHttpsTestsAsync(token);
+                    httpPass = await TimedCheckAsync(1, () => RunHttpHttpsTestsAsync(token));
                 }
                 else
                 {
@@ -706,7 +770,7 @@ namespace agilicomsptoolkit
                 bool ntpPass = true;
                 if (SelectedTests[2])
                 {
-                    ntpPass = await RunNtpTestAsync(token);
+                    ntpPass = await TimedCheckAsync(2, () => RunNtpTestAsync(token));
                 }
                 else
                 {
@@ -719,7 +783,7 @@ namespace agilicomsptoolkit
                 bool agilicoStunPass = true;
                 if (SelectedTests[3])
                 {
-                    agilicoStunPass = await RunAgilicoStunTestsAsync(token);
+                    agilicoStunPass = await TimedCheckAsync(3, () => RunAgilicoStunTestsAsync(token));
                 }
                 else
                 {
@@ -732,7 +796,7 @@ namespace agilicomsptoolkit
                 bool googleStunPass = true;
                 if (SelectedTests[4])
                 {
-                    googleStunPass = await RunGoogleStunTestsAsync(token);
+                    googleStunPass = await TimedCheckAsync(4, () => RunGoogleStunTestsAsync(token));
                 }
                 else
                 {
@@ -745,7 +809,7 @@ namespace agilicomsptoolkit
                 bool natHopsPass = true;
                 if (SelectedTests[5])
                 {
-                    natHopsPass = await RunNatHopsTestAsync(token);
+                    natHopsPass = await TimedCheckAsync(5, () => RunNatHopsTestAsync(token));
                 }
                 else
                 {
@@ -758,7 +822,7 @@ namespace agilicomsptoolkit
                 bool natPortPass = true;
                 if (SelectedTests[6])
                 {
-                    natPortPass = await RunNatPortRandomnessTestAsync(token);
+                    natPortPass = await TimedCheckAsync(6, () => RunNatPortRandomnessTestAsync(token));
                 }
                 else
                 {
@@ -771,7 +835,7 @@ namespace agilicomsptoolkit
                 bool sipAlgPass = true;
                 if (SelectedTests[7])
                 {
-                    sipAlgPass = await RunSipAlgTestAsync(token);
+                    sipAlgPass = await TimedCheckAsync(7, () => RunSipAlgTestAsync(token));
                 }
                 else
                 {
@@ -784,7 +848,7 @@ namespace agilicomsptoolkit
                 bool rtpQualityPass = true;
                 if (SelectedTests[8])
                 {
-                    rtpQualityPass = await RunRtpQualityTestAsync(token);
+                    rtpQualityPass = await TimedCheckAsync(8, () => RunRtpQualityTestAsync(token));
                 }
                 else
                 {
@@ -797,7 +861,7 @@ namespace agilicomsptoolkit
                 bool signalRPass = true;
                 if (SelectedTests[9])
                 {
-                    signalRPass = await RunSignalRConnectivityTestAsync(token);
+                    signalRPass = await TimedCheckAsync(9, () => RunSignalRConnectivityTestAsync(token));
                 }
                 else
                 {
@@ -806,31 +870,23 @@ namespace agilicomsptoolkit
                 }
 
                 bool allPassed = dnsPass && httpPass && ntpPass && agilicoStunPass && googleStunPass && natHopsPass && natPortPass && sipAlgPass && rtpQualityPass && signalRPass;
-                
-                // Scoring System
-                int totalPossible = 0;
-                int totalEarned = 0;
-                // Note: Agilico STUN (weights[3]) is informational only, so it contributes 0 to the score.
-                int[] weights = new int[] { 15, 15, 5, 0, 10, 10, 10, 15, 15, 5 };
                 bool[] results = new bool[] { dnsPass, httpPass, ntpPass, agilicoStunPass, googleStunPass, natHopsPass, natPortPass, sipAlgPass, rtpQualityPass, signalRPass };
 
-                for (int i = 0; i < 10; i++)
-                {
-                    if (SelectedTests[i])
-                    {
-                        totalPossible += weights[i];
-                        if (results[i])
-                        {
-                            totalEarned += weights[i];
-                        }
-                    }
-                }
-
-                int score = totalPossible > 0 ? (int)Math.Round((double)totalEarned / totalPossible * 100) : 100;
+                var summary = BuildDiagnosticSummary(SelectedTests, results, checkDurationsMs, PublicIpAddress, LastDownloadMbps, LastUploadMbps);
+                LastDiagnosticSummary = summary;
+                int score = summary.Score;
 
                 Log(allPassed ? "All network checks PASSED! Your firewall configuration is fully compliant with the Agilico Network Guidance." 
                              : "Some network checks FAILED or generated Warnings. Please review the recommendations.");
-                Log($"Weighted Diagnostics Score: {score}/100");
+                Log($"Weighted Diagnostics Score: {score}/100 ({summary.Grade})");
+                if (summary.Remediations.Count > 0)
+                {
+                    Log("Actionable Remediation Steps:");
+                    foreach (var rem in summary.Remediations)
+                    {
+                        Log($"  * {rem}");
+                    }
+                }
 
                 OnComplete?.Invoke(allPassed, score);
                 return allPassed;
@@ -881,48 +937,48 @@ namespace agilicomsptoolkit
                 "stun.l.google.com"
             };
 
+            // Resolve all domains and Google DNS probes concurrently to cut DNS phase latency
+            var domainTasks = domains.Select(async domain =>
+            {
+                try
+                {
+                    var ips = await Dns.GetHostAddressesAsync(domain, token).ConfigureAwait(false);
+                    return (domain, ok: ips.Length > 0, ips: ips.Select(ip => ip.ToString()).ToArray(), err: ips.Length > 0 ? "" : "0 IP addresses returned");
+                }
+                catch (Exception ex)
+                {
+                    return (domain, ok: false, ips: Array.Empty<string>(), err: ex.Message);
+                }
+            }).ToArray();
+
+            var dns1Task = QueryDnsServerAsync("8.8.8.8", DomainToCheck, token);
+            var dns2Task = QueryDnsServerAsync("8.8.4.4", DomainToCheck, token);
+
+            var domainResults = await Task.WhenAll(domainTasks).ConfigureAwait(false);
+            bool dns1Ok = await dns1Task.ConfigureAwait(false);
+            bool dns2Ok = await dns2Task.ConfigureAwait(false);
+
             int resolvedCount = 0;
             int criticalFailedCount = 0;
             var failedDomains = new List<string>();
 
-            foreach (var domain in domains)
+            foreach (var r in domainResults)
             {
-                if (token.IsCancellationRequested) return false;
-                try
+                if (r.ok)
                 {
-                    Log($"Resolving domain '{domain}' using default DNS...");
-                    var ips = await Dns.GetHostAddressesAsync(domain, token);
-                    if (ips.Length > 0)
-                    {
-                        Log($"Success: Resolved '{domain}' to: {string.Join(", ", ips.Select(ip => ip.ToString()))}");
-                        resolvedCount++;
-                    }
-                    else
-                    {
-                        Log($"Error: Resolved '{domain}' to 0 IP addresses.", true);
-                        failedDomains.Add(domain);
-                        if (domain == DomainToCheck || domain.Contains("presence") || domain.Contains("signalling") || domain.Contains("rooms"))
-                        {
-                            criticalFailedCount++;
-                        }
-                    }
+                    Log($"Success: Resolved '{r.domain}' to: {string.Join(", ", r.ips)}");
+                    resolvedCount++;
                 }
-                catch (Exception ex)
+                else
                 {
-                    Log($"Error: Failed to resolve '{domain}' via default DNS: {ex.Message}", true);
-                    failedDomains.Add(domain);
-                    if (domain == DomainToCheck || domain.Contains("presence") || domain.Contains("signalling") || domain.Contains("rooms"))
+                    Log($"Error: Failed to resolve '{r.domain}' via default DNS: {r.err}", true);
+                    failedDomains.Add(r.domain);
+                    if (r.domain == DomainToCheck || r.domain.Contains("presence") || r.domain.Contains("signalling") || r.domain.Contains("rooms"))
                     {
                         criticalFailedCount++;
                     }
                 }
             }
-
-
-
-            // Verify Google DNS Servers from the guide (8.8.8.8 and 8.8.4.4) for the main portal
-            bool dns1Ok = await QueryDnsServerAsync("8.8.8.8", DomainToCheck, token);
-            bool dns2Ok = await QueryDnsServerAsync("8.8.4.4", DomainToCheck, token);
 
             if (criticalFailedCount == 0)
             {
@@ -1072,12 +1128,14 @@ namespace agilicomsptoolkit
             string httpUrl = $"http://{DomainToCheck}";
             string httpsUrl = $"https://{DomainToCheck}";
 
-            Log($"Testing HTTP web request to {httpUrl}...");
-            var httpResult = await TestHttpEndpointAsync(httpUrl, token);
-            Log($"HTTP to {DomainToCheck}: {(httpResult.ok ? "SUCCESS" : "FAILED")} ({httpResult.msg})");
+            Log($"Testing HTTP and HTTPS (TLS handshake) web requests to {DomainToCheck} in parallel...");
+            var httpTask = TestHttpEndpointAsync(httpUrl, token);
+            var httpsTask = TestHttpEndpointAsync(httpsUrl, token);
+            await Task.WhenAll(httpTask, httpsTask).ConfigureAwait(false);
+            var httpResult = httpTask.Result;
+            var httpsResult = httpsTask.Result;
 
-            Log($"Testing HTTPS web request (including TLS handshake) to {httpsUrl}...");
-            var httpsResult = await TestHttpEndpointAsync(httpsUrl, token);
+            Log($"HTTP to {DomainToCheck}: {(httpResult.ok ? "SUCCESS" : "FAILED")} ({httpResult.msg})");
             Log($"HTTPS to {DomainToCheck}: {(httpsResult.ok ? "SUCCESS" : "FAILED")} ({httpsResult.msg})");
 
             if (httpResult.ok && httpsResult.ok)
@@ -1280,109 +1338,106 @@ namespace agilicomsptoolkit
             }
         }
 
-        private async Task<bool> RunAgilicoStunTestsAsync(CancellationToken token)
+        private Task<bool> RunAgilicoStunTestsAsync(CancellationToken token)
         {
-            if (CheckLocalConnectivityBeforeTest("Agilico STUN Servers")) return false;
-            UpdateProgress("Agilico STUN Servers", "Running", "Querying primary and secondary STUN...");
-            Log("Test 4: Querying Agilico Cloud STUN Servers...");
+            return RunStunSuiteAsync(
+                AgilicoStunServers,
+                progressName: "Agilico STUN Servers",
+                runningDetail: "Querying primary and secondary STUN...",
+                logHeader: "Test 4: Querying Agilico Cloud STUN Servers...",
+                simPassedDetail: "Pass - All 4 Agilico STUN servers OK",
+                informationalOnly: true,
+                token: token);
+        }
+
+        private Task<bool> RunGoogleStunTestsAsync(CancellationToken token)
+        {
+            return RunStunSuiteAsync(
+                GoogleStunServers,
+                progressName: "Google STUN Servers",
+                runningDetail: "Querying Google backup STUN...",
+                logHeader: "Test 5: Querying Google STUN Servers...",
+                simPassedDetail: "Pass - All 5 Google STUN servers OK",
+                informationalOnly: false,
+                token: token);
+        }
+
+        private async Task<bool> RunStunSuiteAsync(
+            (string host, string ip)[] servers,
+            string progressName,
+            string runningDetail,
+            string logHeader,
+            string simPassedDetail,
+            bool informationalOnly,
+            CancellationToken token)
+        {
+            if (CheckLocalConnectivityBeforeTest(progressName)) return false;
+            UpdateProgress(progressName, "Running", runningDetail);
+            Log(logHeader);
 
             if (IsSimulationMode)
             {
-                await Task.Delay(1000, token);
-                UpdateProgress("Agilico STUN Servers", "Passed", "Pass - All 4 Agilico STUN servers OK");
+                await Task.Delay(400, token);
+                UpdateProgress(progressName, "Passed", simPassedDetail);
                 return true;
             }
 
-            int successCount = 0;
-            List<string> failedServers = new List<string>();
-
-            foreach (var (host, ip) in AgilicoStunServers)
+            // Query all STUN servers in parallel to avoid cumulative UDP timeout delays
+            var tasks = servers.Select(async s =>
             {
-                if (token.IsCancellationRequested) return false;
+                var res = await QueryStunServerAsync(s.host, 3478, token).ConfigureAwait(false);
+                return (s.host, s.ip, res.success, res.publicIp, res.mappedPort);
+            }).ToArray();
 
-                Log($"Querying Agilico STUN Server: {host} ({ip})...");
-                var (ok, publicIp, mappedPort) = await QueryStunServerAsync(host, 3478, token);
+            var results = await Task.WhenAll(tasks).ConfigureAwait(false);
+            int successCount = 0;
+            var failedServers = new List<string>();
 
-                if (ok)
+            foreach (var r in results)
+            {
+                if (r.success)
                 {
-                    Log($"Success: {host} returned Public IP: {publicIp}, Mapped Port: {mappedPort}");
-                    if (!string.IsNullOrEmpty(publicIp)) PublicIpAddress = publicIp;
+                    Log($"Success: {r.host} returned Public IP: {r.publicIp}, Mapped Port: {r.mappedPort}");
+                    if (!string.IsNullOrEmpty(r.publicIp)) PublicIpAddress = r.publicIp;
                     successCount++;
                 }
                 else
                 {
-                    Log($"Agilico STUN server {host} failed to respond.");
-                    failedServers.Add(host);
+                    Log($"STUN server {r.host} ({r.ip}) failed to respond.");
+                    failedServers.Add(r.host);
                 }
             }
 
-                // Agilico STUN is informational only. Always return true to avoid point deduction.
-                if (successCount == AgilicoStunServers.Length)
+            if (informationalOnly)
+            {
+                if (successCount == servers.Length)
                 {
-                    Log("Test 4: PASSED. All Agilico STUN servers responded successfully.");
-                    UpdateProgress("Agilico STUN Servers", "Passed", "Pass - All 4 servers online");
+                    Log($"Test 4: PASSED. All Agilico STUN servers responded successfully.");
+                    UpdateProgress(progressName, "Passed", $"Pass - All {servers.Length} servers online");
                 }
                 else if (successCount > 0)
                 {
-                    Log($"Test 4: Successful: {successCount}/{AgilicoStunServers.Length}. Failed: {string.Join(", ", failedServers)}");
-                    UpdateProgress("Agilico STUN Servers", "Passed", $"Pass - {successCount}/{AgilicoStunServers.Length} online");
+                    Log($"Test 4: Successful: {successCount}/{servers.Length}. Failed: {string.Join(", ", failedServers)}");
+                    UpdateProgress(progressName, "Passed", $"Pass - {successCount}/{servers.Length} online");
                 }
                 else
                 {
                     Log("Test 4: INFO. All Agilico STUN servers failed to respond (expected due to server-side firewall). Egress is verified via Google Backup STUN.");
-                    UpdateProgress("Agilico STUN Servers", "Passed", "Informational - Agilico STUN unreachable (firewalled)");
+                    UpdateProgress(progressName, "Passed", "Informational - Agilico STUN unreachable (firewalled)");
                 }
                 return true;
-        }
-
-        private async Task<bool> RunGoogleStunTestsAsync(CancellationToken token)
-        {
-            if (CheckLocalConnectivityBeforeTest("Google STUN Servers")) return false;
-            UpdateProgress("Google STUN Servers", "Running", "Querying Google backup STUN...");
-            Log("Test 5: Querying Google STUN Servers...");
-
-            if (IsSimulationMode)
-            {
-                await Task.Delay(1000, token);
-                UpdateProgress("Google STUN Servers", "Passed", "Pass - All 5 Google STUN servers OK");
-                return true;
-            }
-
-            int successCount = 0;
-            List<string> failedServers = new List<string>();
-
-            foreach (var (host, ip) in GoogleStunServers)
-            {
-                if (token.IsCancellationRequested) return false;
-
-                Log($"Querying Google STUN Server: {host} ({ip})...");
-                var (ok, publicIp, mappedPort) = await QueryStunServerAsync(host, 3478, token);
-
-                if (ok)
-                {
-                    Log($"Success: {host} returned Public IP: {publicIp}, Mapped Port: {mappedPort}");
-                    if (!string.IsNullOrEmpty(publicIp)) PublicIpAddress = publicIp;
-                    successCount++;
-                }
-                else
-                {
-                    Log($"Google STUN server {host} failed to respond.");
-                    failedServers.Add(host);
-                }
             }
 
             if (successCount > 0)
             {
-                Log($"Test 5: PASSED. Google STUN check passed. {successCount}/{GoogleStunServers.Length} servers responded.");
-                UpdateProgress("Google STUN Servers", "Passed", $"Pass - {successCount}/{GoogleStunServers.Length} online");
+                Log($"Test 5: PASSED. Google STUN check passed. {successCount}/{servers.Length} servers responded.");
+                UpdateProgress(progressName, "Passed", $"Pass - {successCount}/{servers.Length} online");
                 return true;
             }
-            else
-            {
-                Log("Test 5: FAILED. All Google STUN servers failed to respond. Outbound UDP port 3478 is likely blocked.", true);
-                UpdateProgress("Google STUN Servers", "Failed", "Fail - Google STUN query blocked");
-                return false;
-            }
+
+            Log("Test 5: FAILED. All Google STUN servers failed to respond. Outbound UDP port 3478 is likely blocked.", true);
+            UpdateProgress(progressName, "Failed", "Fail - Google STUN query blocked");
+            return false;
         }
 
         private async Task<bool> RunNatHopsTestAsync(CancellationToken token)
@@ -2240,13 +2295,14 @@ namespace agilicomsptoolkit
                 return true;
             }
 
-            var signallingResult = await TestSingleSignalRHubAsync("Signalling Hub", SignallingUrl, token);
-            if (token.IsCancellationRequested) return false;
+            var signallingTask = TestSingleSignalRHubAsync("Signalling Hub", SignallingUrl, token);
+            var presenceTask = TestSingleSignalRHubAsync("Presence Hub", PresenceUrl, token);
+            var roomsTask = TestSingleSignalRHubAsync("Rooms Hub", RoomsUrl, token);
+            await Task.WhenAll(signallingTask, presenceTask, roomsTask).ConfigureAwait(false);
 
-            var presenceResult = await TestSingleSignalRHubAsync("Presence Hub", PresenceUrl, token);
-            if (token.IsCancellationRequested) return false;
-
-            var roomsResult = await TestSingleSignalRHubAsync("Rooms Hub", RoomsUrl, token);
+            var signallingResult = signallingTask.Result;
+            var presenceResult = presenceTask.Result;
+            var roomsResult = roomsTask.Result;
 
             bool allPassed = signallingResult.ok && presenceResult.ok && roomsResult.ok;
 
@@ -2272,6 +2328,91 @@ namespace agilicomsptoolkit
                 Log($"Test 10: FAILED. Persistent inbound WebSocket connections are failing: {failedHubs.TrimEnd(';', ' ')}", true);
                 return false;
             }
+        }
+
+        internal static DiagnosticSummary BuildDiagnosticSummary(
+            bool[] selectedTests,
+            bool[] results,
+            long[] durationsMs,
+            string publicIpAddress = "-",
+            double downloadMbps = 0,
+            double uploadMbps = 0)
+        {
+            var definitions = new (string name, int weight, string remediation)[]
+            {
+                ("DNS Domain & Resolution Check", 15, "Verify local DNS servers and permit outbound UDP/TCP port 53 to 8.8.8.8 / 8.8.4.4."),
+                ("HTTP/HTTPS Outbound Probes", 15, "Permit outbound TCP 80/443 to *.hp2k.co.uk and bypass TLS/SSL inspection for Agilico endpoints."),
+                ("NTP Subsystem (UDP 123)", 5, "Permit outbound UDP port 123 for NTP time synchronization."),
+                ("Agilico STUN Servers", 0, "Informational: Agilico STUN servers may be firewalled; verify Google STUN fallback."),
+                ("Google STUN Servers", 10, "Permit outbound UDP port 3478 for STUN/ICE media traversal."),
+                ("NAT Routing & Hops Check", 10, "Double NAT detected or excessive private hops; place router in bridge/modem mode or enable 1:1 NAT."),
+                ("NAT Port Randomization (RFC 6056)", 10, "Configure firewall for full-cone/port-preserving NAT without aggressive symmetric port randomization."),
+                ("SIP ALG Detection", 15, "Disable SIP ALG / SIP Transformations on the edge router or firewall."),
+                ("RTP Jitter/Loss Check", 15, "Enable QoS DSCP EF (46) for RTP voice traffic and inspect WAN/Wi-Fi packet loss."),
+                ("Inbound Signalling & Presence", 5, "Allow persistent WebSocket (WSS/HTTPS 443) connections to Signalling, Presence, and Rooms hubs.")
+            };
+
+            int totalPossible = 0;
+            int totalEarned = 0;
+            bool allPassed = true;
+            var checks = new List<DiagnosticCheckResult>(10);
+            var remediations = new List<string>();
+
+            for (int i = 0; i < 10; i++)
+            {
+                bool executed = selectedTests != null && i < selectedTests.Length && selectedTests[i];
+                bool passed = results != null && i < results.Length && results[i];
+                long dur = durationsMs != null && i < durationsMs.Length ? durationsMs[i] : 0;
+                var def = definitions[i];
+
+                if (executed)
+                {
+                    totalPossible += def.weight;
+                    if (passed)
+                    {
+                        totalEarned += def.weight;
+                    }
+                    else
+                    {
+                        allPassed = false;
+                        if (def.weight > 0)
+                        {
+                            remediations.Add($"[{def.name}] {def.remediation}");
+                        }
+                    }
+                }
+
+                checks.Add(new DiagnosticCheckResult
+                {
+                    Name = def.name,
+                    Executed = executed,
+                    Passed = passed,
+                    Weight = def.weight,
+                    DurationMs = dur,
+                    Remediation = !passed && executed ? def.remediation : string.Empty
+                });
+            }
+
+            int score = totalPossible > 0 ? (int)Math.Round((double)totalEarned / totalPossible * 100) : 100;
+            string grade = score switch
+            {
+                >= 90 => "Excellent",
+                >= 75 => "Good",
+                >= 50 => "Fair",
+                _ => "Poor"
+            };
+
+            return new DiagnosticSummary
+            {
+                Score = score,
+                AllPassed = allPassed,
+                Grade = grade,
+                PublicIpAddress = string.IsNullOrWhiteSpace(publicIpAddress) ? "-" : publicIpAddress,
+                DownloadMbps = downloadMbps,
+                UploadMbps = uploadMbps,
+                Checks = checks,
+                Remediations = remediations
+            };
         }
 
         internal (IPAddress? ip, int port) ParseStunResponse(byte[] response)

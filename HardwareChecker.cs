@@ -18,15 +18,17 @@ namespace agilicomsptoolkit
     {
         public static async Task<List<HardwareItem>> RunDiagnosticsAsync()
         {
-            var results = new List<HardwareItem>();
+            var cpuTask = Task.Run(() => { var r = new List<HardwareItem>(); CheckProcessor(r); return r; });
+            var memTask = Task.Run(() => { var r = new List<HardwareItem>(); CheckMemory(r); return r; });
+            var diskTask = Task.Run(() => { var r = new List<HardwareItem>(); CheckDiskDrives(r); return r; });
+            var batteryTask = Task.Run(() => { var r = new List<HardwareItem>(); CheckBattery(r); return r; });
 
-            await Task.Run(() =>
+            var batches = await Task.WhenAll(cpuTask, memTask, diskTask, batteryTask).ConfigureAwait(false);
+            var results = new List<HardwareItem>(batches[0].Count + batches[1].Count + batches[2].Count + batches[3].Count);
+            foreach (var batch in batches)
             {
-                CheckProcessor(results);
-                CheckMemory(results);
-                CheckDiskDrives(results);
-                CheckBattery(results);
-            });
+                results.AddRange(batch);
+            }
 
             return results;
         }
