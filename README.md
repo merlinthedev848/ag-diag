@@ -1,3 +1,19 @@
+# ag-diag
+
+## What it is
+Agilico MSP Toolkit (ag-diag) is a Windows desktop diagnostics and support toolkit for MSP technicians.
+
+## What it does
+- Collects system, network, and environment diagnostics into a technician-friendly interface.
+- Packages common troubleshooting actions and checks into one desktop application.
+- Builds as a .NET Windows desktop app (agilicomsptoolkit.csproj).
+
+## How it's used
+- Open `agilicomsptoolkit.csproj` or the solution in Visual Studio on Windows with the required .NET desktop workload.
+- Restore/build with `dotnet build agilico-msptoolkit.sln` (or build the project from Visual Studio).
+- Run the generated app from Visual Studio or the build output, then use the on-screen diagnostic actions.
+
+## Notes
 # Agilico MSP Toolkit (v4.1.2)
 
 An advanced, premium-themed desktop diagnostic application built for Windows, designed to verify local and outbound network readiness for the **Agilico Connect** application. It conducts deep packet analysis, network path tracing, port connectivity probing, and VoIP simulation, providing IT engineers and end-users with instant, actionable diagnostics.
