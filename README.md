@@ -1,118 +1,86 @@
 # Agilico MSP Toolkit (v4.1.2)
 
-An advanced, premium-themed desktop diagnostic application built for Windows, designed to verify local and outbound network readiness for the **Agilico Connect** application. It conducts deep packet analysis, network path tracing, port connectivity probing, and VoIP simulation, providing IT engineers and end-users with instant, actionable diagnostics.
+A Windows desktop diagnostic and IT engineering application built with WPF and .NET 8.0, designed to verify local and outbound network readiness for the **Agilico Connect** Windows client and provide engineers with integrated system, VoIP, and packet-level troubleshooting tools.
 
 ---
 
-## 📥 Downloads (Latest v4.1.2)
+## Architecture & Target Environment
 
-| Distribution | Package Type | File Name | Size | Target Environment |
-| :--- | :--- | :--- | :--- | :--- |
-| **Standard (Full)** | **MSI Installer** | `Agilico_MSP_Toolkit.msi` | ~76.6 MB | Enterprise deployments (Intune / SCCM / GPO). Includes .NET 8 & FFmpeg. |
-| **Standard (Full)** | **Single-File EXE** | `Agilico MSP Toolkit.exe` | ~78.3 MB | Portable engineer use (self-contained, no prerequisites). |
-| **Lite** | **MSI Installer** | `Agilico_MSP_Toolkit_Lite.msi` | ~1.71 MB | Lightweight installation for systems with .NET 8 Desktop Runtime. |
-| **Lite** | **Single-File EXE** | `Agilico MSP Toolkit Lite.exe` | ~4.47 MB | High-performance ReadyToRun native accelerated binary. |
+- **Target Environment**: Windows 10 / Windows 11 (`net8.0-windows`, `win-x64`)
+- **Framework & Language**: WPF (Windows Presentation Foundation), C# / .NET 8.0
+- **Core Modules**:
+  - `NetworkEngine.cs` & `VoipTools.cs`: 10-test outbound probing engine, CDN-failover speed test, DNS/SRV/STUN/SIP/RTP/SignalR diagnostics, and readiness scoring.
+  - `PcapCapturer.cs`: Raw IP socket packet capture (`LINKTYPE_RAW`) with IPv4/IPv6 filtering and Wireshark-compatible `.pcap` export.
+  - `LanScanner.cs`: Active subnet discovery using actual interface CIDR masks, ARP, hostname resolution, and OUI vendor lookup.
+  - `PingTracker.cs`: Continuous ICMP latency/jitter/loss monitor with P95/P99 percentiles and formula-safe CSV export.
+  - `HardwareChecker.cs` & `Services/`: WMI hardware diagnostics (`SystemAuditService`), PowerShell execution (`PowerShellRunner`), and FFmpeg audio conversion (`AudioConverter` / `SoundConverterService`).
+  - `Logger.cs`: Diagnostic logging with automatic redaction of bearer tokens, passwords, and query secrets.
+  - **IT & Diagnostics Dialogs**: `ResourceMonitorDialog`, `UserDomainInfoDialog`, `SoftwareAuditDialog`, `DriverUpdaterDialog`, `ServiceManagerDialog`, `DiskManagementDialog`, `EventLogDialog`, `FirewallStatusDialog`, `StartupManagerDialog`, `LocalUsersDialog`, `M365ManagerDialog`, `NicOptimizerDialog`, `HardwareReportDialog`, `TicketDialog`, and `EngineerPasswordDialog`.
+- **Tests**: `tests/AgilicoToolkit.Tests/` (MSTest suite covering protocol parsers, PCAP framing, logger redaction, CSV sanitization, PowerShell escaping, and diagnostic scoring).
 
 ---
 
 ## Key Features
 
-### 1. Core Outbound Probing Engine (10 Critical Tests)
-The tool executes a comprehensive suite of ten parallelized outbound checks:
-- **DNS Domain & Resolution**: Probes and resolves critical service domains (`*.hp2k.co.uk`) and verifies public DNS servers.
-- **HTTP/HTTPS Outbound Probes**: Validates secure web connectivity and SSL/TLS handshakes on ports 80/443.
-- **NTP Subsystem Check (UDP 123)**: Probes NTP time servers to ensure correct local system time synchronization.
-- **Agilico STUN Servers**: Queries Agilico's STUN infrastructure to identify firewall NAT blockages.
-- **Google STUN Servers**: Queries backup Google STUN endpoints for baseline connectivity validation.
-- **NAT Routing & Hops Check**: Traces network routes to default gateways to detect Double NAT configurations.
-- **NAT Port Randomization (RFC 6056)**: Verifies that public NAT port translation is randomized per RFC 6056 and bindings are maintained for $\ge$ 24h.
-- **SIP ALG Detection**: Sends raw SIP OPTIONS requests to detect SIP inspection/tampering engines.
-- **RTP Jitter/Loss Check**: Simulates real-time G.711 media path traffic to calculate packet loss, jitter, and Estimated MOS scores.
-- **Inbound Signalling & Presence (SignalR)**: Verifies direct WebSocket connection status with the core SignalR hubs.
+### 1. Core Outbound Probing Engine (10 Parallel Tests)
+- **DNS Domain & Resolution**: Resolves critical service domains (`*.hp2k.co.uk`) and validates DNS health.
+- **HTTP/HTTPS Outbound Probes**: Verifies outbound web connectivity and TLS handshakes on ports 80/443.
+- **NTP Subsystem Check (UDP 123)**: Probes NTP servers to verify system clock synchronization.
+- **Agilico & Google STUN Servers**: Queries primary and fallback STUN endpoints to check NAT traversal.
+- **NAT Routing & Hops Check**: Traces routes to detect Double NAT configurations.
+- **NAT Port Randomization (RFC 6056)**: Validates randomized public NAT port mapping.
+- **SIP ALG Detection**: Sends raw SIP `OPTIONS` requests on UDP 5060 to detect SIP inspection/tampering.
+- **RTP Jitter/Loss Check**: Simulates G.711 media traffic to measure packet loss, jitter, and estimated MOS.
+- **Inbound Signalling & Presence (SignalR)**: Verifies WebSocket connectivity to SignalR hubs.
 
----
+### 2. Network & Packet Diagnostics
+- **High-Performance Speed Test**: 3-second download test with automatic CDN failover (Cloudflare → Cachefly → ThinkBroadband) and 4×25 MB parallel upload test.
+- **AS Number & GeoIP Traceroute**: Hop-by-hop latency with reverse DNS, ASN, and GeoIP mapping.
+- **Active Socket Monitor**: Real-time TCP/UDP socket viewer mapped to Windows process names and PIDs.
+- **Real-Time Packet Capturer**: Captures raw IP packets on the active interface and exports `.pcap` files (requires Administrator privileges for raw sockets).
+- **Subnet Scanner & Ping Tracker**: CIDR-accurate LAN scanning with OUI vendor lookup, plus continuous ping monitoring with CSV export.
 
-### 2. High-Performance Speed Test
-A strictly timed speed test providing real-world network throughput statistics in under 6 seconds:
-- **Dynamic CDN Failover (Download)**: Employs a 3-second test starting with Cloudflare. If it encounters a rate limit (`429`), access block (`403`), or network exception, it seamlessly fails over to Cachefly or ThinkBroadband in under `0.2` seconds.
-- **Non-Looping Real-Time Upload**: Uploads exactly 4 parallel POST requests of 25MB each (eliminating resource-intensive request looping). Tracks progress in real-time as bytes are pushed using a custom `ProgressStream` wrapper.
-- **Live Updates**: Displays dynamic, smooth throughput speeds on the UI every 200ms.
-
----
-
-### 3. AS Number & GeoIP Hop Mapping (Traceroute)
-An enhanced traceroute module:
-- Measures hop-by-hop latency and packet travel paths.
-- Performs reverse DNS lookups on intermediate hop routers.
-- Integrates real-time **AS Number (ASN)** and **GeoIP location mapping** (Country, City) for every router hop.
-
----
-
-### 4. Active Socket Monitor (Netstat Viewer)
-A real-time socket inspection tool:
-- Lists all active TCP/UDP sockets, matching local address/port to remote destination.
-- Maps connections to their owning Windows **Process Name** and **PID**.
-- Supports real-time text filtering and protocol search.
-
----
-
-### 5. Real-Time Packet Capturer (PCAP Capturer)
-A native packet capture module:
-- Captures raw inbound and outbound network frames on the active network interface.
-- Filters and structures data.
-- Exports captures to standard Wireshark-compatible `.pcap` files for deep network analysis.
-
----
-
-### 6. Subnet Scanner (LAN Scanner)
-- Identifies active devices connected to the local subnet.
-- Dynamically queries active adapter network interfaces to retrieve the **actual CIDR subnet mask** (rather than assuming `/24`).
-- Resolves device Hostnames and queries MAC addresses to retrieve manufacturer names.
-
----
-
-### 7. Ping Latency Tracker
-- Continuously pings any host to monitor network stability.
-- Charts latency changes over time.
-- Exports timestamped latency logs to a standard `.csv` file.
-
----
-
-### 8. Automated Repair Toolkit ("One-Click Fix")
-A self-healing utility built directly into the Settings panel:
-- **Application Cache Cleaner**: Automatically wipes the Agilico Connect Windows client configuration cache folder (`%LOCALAPPDATA%\AgilicoConnectV5forWindows`).
-- **Client App Restarter**: Terminates any hung or active Agilico Connect client processes and restarts the application cleanly.
-
----
-
-## Technology Stack
-
-- **Framework**: WPF (Windows Presentation Foundation)
-- **Language**: C# / .NET 8.0
-- **UI Styling**: Premium Dark Slate Navy design system with custom interactive CheckBoxes, layout grids, animations, and typography.
-- **Outbound protocols**: UDP, TCP, ICMP, SIP, RTP, SignalR.
+### 3. IT Engineering & Remediation Tools
+- **System & Security Dialogs**: Services Manager, Startup Manager, Windows Event Log viewer, Firewall Status, Software Audit, Driver Updater, Disk Management, Resource Monitor, Local Users, AD/Domain Info, NIC Optimizer, and M365 Manager.
+- **Automated Repair ("One-Click Fix")**: Clears the Agilico Connect cache (`%LOCALAPPDATA%\AgilicoConnectV5forWindows`) and cleanly restarts the client.
+- **Audio Converter (Full Build Only)**: Converts media files to 8 kHz mono `pcm_s16le` WAV (`-AG.wav`) via bundled `ffmpeg.exe`.
+- **Support Ticket & Engineer Mode**: Generates Outlook support ticket drafts (`TicketDialog`) and supports password-gated Engineer Mode (`EngineerPasswordDialog`).
 
 ---
 
 ## Deployment Packages
 
-The project publishes two distinct binaries to make it versatile for all environments:
-
-1. **Standalone Version (`Agilico MSP Toolkit.exe`)**
-   - Self-contained executable including all runtime dependencies.
-   - Run immediately on any Windows machine without pre-installed runtimes.
-   
-2. **Lite Version (`Agilico MSP Toolkit Lite.exe`)**
-   - Framework-dependent executable.
-   - Extremely small footprint (requires .NET 8 Desktop Runtime to be installed on the machine).
-   - Does not include the removed Audio Converter or bundled FFmpeg payload.
+| Distribution | Package Type | File Name | Target Environment |
+| :--- | :--- | :--- | :--- |
+| **Standard (Full)** | **MSI Installer** | `Agilico_MSP_Toolkit.msi` | Enterprise deployments (Intune / SCCM / GPO). Includes .NET 8 & FFmpeg. |
+| **Standard (Full)** | **Single-File EXE** | `Agilico MSP Toolkit.exe` | Portable engineer use (self-contained, no prerequisites). |
+| **Lite** | **MSI Installer** | `Agilico_MSP_Toolkit_Lite.msi` | Lightweight install for systems with .NET 8 Desktop Runtime (no FFmpeg/Audio Converter). |
+| **Lite** | **Single-File EXE** | `Agilico MSP Toolkit Lite.exe` | Framework-dependent single-file executable (no FFmpeg/Audio Converter). |
 
 ---
 
-## How to Build
+## Prerequisites, Configuration & Usage
 
-Run the publish script inside the repository to publish both versions:
+### Prerequisites
+- **Building from source**: [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows x64.
+- **MSI packaging (optional)**: WiX Toolset CLI (`dotnet tool install --global wix --version 5.0.2`).
+- **Full build asset**: `ffmpeg.exe` in the repository root (pulled via Git LFS or downloaded by CI).
+
+### Environment Variables
+See `.env.example` for optional runtime configuration:
+- `AGILICO_ENGINEER_PASSWORD_HASH`: Optional 64-character lowercase hex SHA-256 hash to override the default Engineer Mode unlock password.
+
+### Build, Test & Publish Commands
 
 ```powershell
+# Restore and build Release
+dotnet restore agilicomsptoolkit.csproj
+dotnet build agilicomsptoolkit.csproj --configuration Release --no-restore
+
+# Run unit & regression tests
+dotnet restore tests/AgilicoToolkit.Tests/AgilicoToolkit.Tests.csproj
+dotnet test tests/AgilicoToolkit.Tests/AgilicoToolkit.Tests.csproj --configuration Release --no-restore --verbosity normal
+
+# Publish Full & Lite executables (and MSI installers if WiX is installed)
 .\publish.ps1
 ```
