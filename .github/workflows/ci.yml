@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: |
+          dotnet restore agilicomsptoolkit.csproj
+          dotnet restore tests/AgilicoToolkit.Tests/AgilicoToolkit.Tests.csproj
+
+      - name: Build
+        run: |
+          dotnet build agilicomsptoolkit.csproj -c Release --no-restore
+          dotnet build tests/AgilicoToolkit.Tests/AgilicoToolkit.Tests.csproj -c Release --no-restore
+
+      - name: Test
+        run: dotnet test tests/AgilicoToolkit.Tests/AgilicoToolkit.Tests.csproj -c Release --no-build --verbosity normal

@@ -195,42 +195,55 @@ namespace agilicomsptoolkit
 
                             // Find in our list
                             SoftwareInfo? item = null;
-                            Application.Current.Dispatcher.Invoke(() =>
+                            if (!Dispatcher.HasShutdownStarted)
                             {
-                                item = SoftwareList.FirstOrDefault(s => s.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase) || name.StartsWith(s.Name, StringComparison.OrdinalIgnoreCase));
-                                if (item != null)
+                                Dispatcher.Invoke(() =>
                                 {
-                                    var orangeBrush = SoftwareInfo.CreateFrozenBrush("#f59e0b");
-                                    item.AvailableVersion = availableVersion;
-                                    item.UpdateBgBrush = orangeBrush;
-                                    item.UpdateFgBrush = Brushes.White;
-                                    updateCount++;
-                                    _updatesAvailable = true;
-                                }
-                            });
+                                    item = SoftwareList.FirstOrDefault(s => s.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase) || name.StartsWith(s.Name, StringComparison.OrdinalIgnoreCase));
+                                    if (item != null)
+                                    {
+                                        var orangeBrush = SoftwareInfo.CreateFrozenBrush("#f59e0b");
+                                        item.AvailableVersion = availableVersion;
+                                        item.UpdateBgBrush = orangeBrush;
+                                        item.UpdateFgBrush = Brushes.White;
+                                        updateCount++;
+                                        _updatesAvailable = true;
+                                    }
+                                });
+                            }
                         }
                     }
                 }
 
-                Application.Current.Dispatcher.Invoke(() =>
+                if (!Dispatcher.HasShutdownStarted)
                 {
-                    if (_updatesAvailable)
+                    Dispatcher.Invoke(() =>
                     {
-                        TxtStatus.Text = $"{updateCount} updates available.";
-                        SoftwareActionsPanel.Visibility = Visibility.Visible;
-                    }
-                    else
-                    {
-                        TxtStatus.Text = "All software is up to date.";
-                    }
-                });
+                        if (_updatesAvailable)
+                        {
+                            TxtStatus.Text = $"{updateCount} updates available.";
+                            SoftwareActionsPanel.Visibility = Visibility.Visible;
+                        }
+                        else
+                        {
+                            TxtStatus.Text = "All software is up to date.";
+                        }
+                    });
+                }
             }
             catch (Exception)
             {
-                Application.Current.Dispatcher.Invoke(() =>
+                if (!Dispatcher.HasShutdownStarted)
                 {
-                    TxtStatus.Text = "Failed to check for updates.";
-                });
+                    try
+                    {
+                        Dispatcher.Invoke(() =>
+                        {
+                            TxtStatus.Text = "Failed to check for updates.";
+                        });
+                    }
+                    catch { }
+                }
             }
         }
 

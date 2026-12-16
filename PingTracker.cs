@@ -27,13 +27,16 @@ namespace agilicomsptoolkit
         public double Average { get; set; }
         public double LossPercentage { get; set; }
         public double Jitter { get; set; }
+        public double P95LatencyMs { get; set; }
+        public double P99LatencyMs { get; set; }
     }
 
     public class PingTracker
     {
         private volatile CancellationTokenSource? _cts;
-        private readonly List<PingResult> _allResults = new List<PingResult>();
-        private readonly List<PingResult> _recentResults = new List<PingResult>();
+        private readonly Queue<PingResult> _allResults = new Queue<PingResult>();
+        private readonly Queue<PingResult> _recentResults = new Queue<PingResult>();
+        private const int MaxAllCount = 10000;
         private const int MaxRecentCount = 60;
         private readonly object _lock = new object();
 
@@ -172,15 +175,15 @@ namespace agilicomsptoolkit
                     PingStats stats;
                     lock (_lock)
                     {
-                        _allResults.Add(result);
-                        if (_allResults.Count > 10000)
+                        _allResults.Enqueue(result);
+                        if (_allResults.Count > MaxAllCount)
                         {
-                            _allResults.RemoveAt(0);
+                            _allResults.Dequeue();
                         }
-                        _recentResults.Add(result);
+                        _recentResults.Enqueue(result);
                         if (_recentResults.Count > MaxRecentCount)
                         {
-                            _recentResults.RemoveAt(0);
+                            _recentResults.Dequeue();
                         }
 
                         // Update running statistics
@@ -231,6 +234,38 @@ namespace agilicomsptoolkit
             catch (ObjectDisposedException) { }
         }
 
+        public double GetLatencyPercentile(double percentile)
+        {
+            if (percentile <= 0 || percentile > 100)
+                throw new ArgumentOutOfRangeException(nameof(percentile), "Percentile must be in (0, 100].");
+
+            List<long> latencies;
+            lock (_lock)
+            {
+                latencies = _recentResults
+                    .Where(r => r.LatencyMs.HasValue)
+                    .Select(r => r.LatencyMs!.Value)
+                    .OrderBy(v => v)
+                    .ToList();
+            }
+
+            return CalculatePercentileFromSorted(latencies, percentile);
+        }
+
+        internal static double CalculatePercentileFromSorted(IReadOnlyList<long> sortedLatencies, double percentile)
+        {
+            if (sortedLatencies.Count == 0) return 0;
+            if (sortedLatencies.Count == 1) return sortedLatencies[0];
+
+            double rank = (percentile / 100.0) * (sortedLatencies.Count - 1);
+            int lower = (int)Math.Floor(rank);
+            int upper = (int)Math.Ceiling(rank);
+            if (lower == upper) return sortedLatencies[lower];
+
+            double weight = rank - lower;
+            return Math.Round(sortedLatencies[lower] + weight * (sortedLatencies[upper] - sortedLatencies[lower]), 2);
+        }
+
         private PingStats CalculateStats()
         {
             var stats = new PingStats();
@@ -253,6 +288,14 @@ namespace agilicomsptoolkit
                 {
                     stats.Jitter = 0;
                 }
+
+                var recentLatencies = _recentResults
+                    .Where(r => r.LatencyMs.HasValue)
+                    .Select(r => r.LatencyMs!.Value)
+                    .OrderBy(v => v)
+                    .ToList();
+                stats.P95LatencyMs = CalculatePercentileFromSorted(recentLatencies, 95);
+                stats.P99LatencyMs = CalculatePercentileFromSorted(recentLatencies, 99);
             }
             else
             {
@@ -261,6 +304,8 @@ namespace agilicomsptoolkit
                 stats.Max = 0;
                 stats.Average = 0;
                 stats.Jitter = 0;
+                stats.P95LatencyMs = 0;
+                stats.P99LatencyMs = 0;
             }
 
             return stats;
