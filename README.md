@@ -1,13 +1,13 @@
 # Agilico MSP Toolkit (v4.1.2)
 
-A Windows desktop diagnostic and IT engineering application built with WPF and .NET 8.0, designed to verify local and outbound network readiness for the **Agilico Connect** Windows client and provide engineers with integrated system, VoIP, and packet-level troubleshooting tools.
+A Windows desktop diagnostic and IT engineering application built with WPF and .NET 10.0, designed to verify local and outbound network readiness for the **Agilico Connect** Windows client and provide engineers with integrated system, VoIP, and packet-level troubleshooting tools.
 
 ---
 
 ## Architecture & Target Environment
 
-- **Target Environment**: Windows 10 / Windows 11 (`net8.0-windows`, `win-x64`)
-- **Framework & Language**: WPF (Windows Presentation Foundation), C# / .NET 8.0
+- **Target Environment**: Windows 10 / Windows 11 (`net10.0-windows`, `win-x64`)
+- **Framework & Language**: WPF (Windows Presentation Foundation), C# / .NET 10.0
 - **Core Modules**:
   - `NetworkEngine.cs` & `VoipTools.cs`: 10-test outbound probing engine, CDN-failover speed test, DNS/SRV/STUN/SIP/RTP/SignalR diagnostics, and readiness scoring.
   - `PcapCapturer.cs`: Raw IP socket packet capture (`LINKTYPE_RAW`) with IPv4/IPv6 filtering and Wireshark-compatible `.pcap` export.
@@ -52,9 +52,9 @@ A Windows desktop diagnostic and IT engineering application built with WPF and .
 
 | Distribution | Package Type | File Name | Target Environment |
 | :--- | :--- | :--- | :--- |
-| **Standard (Full)** | **MSI Installer** | `Agilico_MSP_Toolkit.msi` | Enterprise deployments (Intune / SCCM / GPO). Includes .NET 8 & FFmpeg. |
+| **Standard (Full)** | **MSI Installer** | `Agilico_MSP_Toolkit.msi` | Enterprise deployments (Intune / SCCM / GPO). Includes .NET 10 & FFmpeg. |
 | **Standard (Full)** | **Single-File EXE** | `Agilico MSP Toolkit.exe` | Portable engineer use (self-contained, no prerequisites). |
-| **Lite** | **MSI Installer** | `Agilico_MSP_Toolkit_Lite.msi` | Lightweight install for systems with .NET 8 Desktop Runtime (no FFmpeg/Audio Converter). |
+| **Lite** | **MSI Installer** | `Agilico_MSP_Toolkit_Lite.msi` | Lightweight install for systems with .NET 10 Desktop Runtime (no FFmpeg/Audio Converter). |
 | **Lite** | **Single-File EXE** | `Agilico MSP Toolkit Lite.exe` | Framework-dependent single-file executable (no FFmpeg/Audio Converter). |
 
 ---
@@ -62,7 +62,7 @@ A Windows desktop diagnostic and IT engineering application built with WPF and .
 ## Prerequisites, Configuration & Usage
 
 ### Prerequisites
-- **Building from source**: [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows x64.
+- **Building from source**: [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows x64.
 - **MSI packaging (optional)**: WiX Toolset CLI (`dotnet tool install --global wix --version 5.0.2`).
 - **Full build asset**: `ffmpeg.exe` in the repository root (pulled via Git LFS or downloaded by CI).
 
